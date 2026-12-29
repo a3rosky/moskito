@@ -31,6 +31,8 @@ pub const SCROLLBACK_CAPACITY: usize = 2000;
 // Géométries bornées, comme le constructeur C#.
 const COLS_MIN: u16 = 2;
 const COLS_MAX: u16 = 500;
+/// Paramètres retenus par séquence CSI (xterm s'arrête aussi vers 30).
+const CSI_PARAMS_MAX: usize = 32;
 const ROWS_MIN: u16 = 1;
 const ROWS_MAX: u16 = 300;
 
@@ -462,11 +464,15 @@ impl Emulator {
             self.csi_has_param = true;
         } else if c == ';' || c == ':' {
             // ':' = sous-paramètre SGR (38:2::r:g:b) : traité comme un séparateur.
-            self.csi_params.push(if self.csi_has_param {
-                self.csi_current
-            } else {
-                -1
-            });
+            // Au-delà du plafond, le reste est ignoré : un serveur ne doit pas
+            // pouvoir remplir la mémoire avec une séquence sans fin.
+            if self.csi_params.len() < CSI_PARAMS_MAX {
+                self.csi_params.push(if self.csi_has_param {
+                    self.csi_current
+                } else {
+                    -1
+                });
+            }
             self.csi_current = 0;
             self.csi_has_param = false;
         } else if c == '?' || c == '>' || c == '<' || c == '=' {
@@ -476,7 +482,9 @@ impl Emulator {
             // elle est traitée comme une séquence privée.
             self.csi_private = c;
         } else if ('@'..='~').contains(&c) {
-            if self.csi_has_param || !self.csi_params.is_empty() {
+            if (self.csi_has_param || !self.csi_params.is_empty())
+                && self.csi_params.len() < CSI_PARAMS_MAX
+            {
                 self.csi_params
                     .push(if self.csi_has_param { self.csi_current } else { -1 });
             }
@@ -1105,6 +1113,17 @@ fn decode_utf8_incremental(data: &[u8]) -> (String, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn une_sequence_sans_fin_ne_remplit_pas_la_memoire() {
+        let mut emu = super::Emulator::new(80, 24);
+        emu.feed(b"\x1b[");
+        emu.feed("1;".repeat(100_000).as_bytes());
+        assert!(emu.csi_params.len() <= 32, "{} paramètres gardés", emu.csi_params.len());
+        // La séquence finit normalement et le terminal reste utilisable.
+        emu.feed(b"mok");
+        assert!(emu.scrollback_text().contains("ok"));
+    }
+
     use super::*;
 
     #[test]

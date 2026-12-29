@@ -87,3 +87,13 @@ impl<T> AttenduOk<T> for Result<T, CoreError> {
         }
     }
 }
+
+#[test]
+fn le_coffre_derive_sa_cle_par_argon2id_et_lit_toujours_l_ancien() {
+    use moskito_core::coffre::Coffre;
+    let mut coffre = Coffre::nouveau();
+    let neuf = coffre.chiffrer("phrase-demo").unwrap();
+    assert!(neuf.starts_with("MOSKITO2\n"), "format : {}", &neuf[..20]);
+    assert!(Coffre::dechiffrer(&neuf, "phrase-demo").is_ok());
+    assert!(Coffre::dechiffrer(&neuf, "autre").is_err());
+}

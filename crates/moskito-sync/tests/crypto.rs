@@ -76,3 +76,15 @@ fn paquet_en_tete_inconnu_echoue() {
     packet[0] = b'X';
     assert!(matches!(decrypt(&packet, SECRET), Err(SyncError::InvalidPacket)));
 }
+
+#[test]
+fn un_coffre_argon2id_voyage_dans_une_enveloppe_aussi_solide() {
+    // Sinon le mot de passe se devine sur l'enveloppe, bien moins coûteuse.
+    let coffre = b"MOSKITO2\ncontenu-demo";
+    let paquet = encrypt(coffre, SECRET).unwrap();
+    assert!(paquet.starts_with(b"MKSV2"), "enveloppe MKSV1 pour un coffre neuf");
+    assert_eq!(decrypt(&paquet, SECRET).unwrap(), coffre);
+    assert!(decrypt(&paquet, "autre").is_err());
+    // Un ancien coffre garde l'enveloppe que les postes pas à jour savent lire.
+    assert!(encrypt(b"ancien", SECRET).unwrap().starts_with(b"MKSV1"));
+}

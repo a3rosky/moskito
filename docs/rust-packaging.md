@@ -48,6 +48,11 @@ le vérifie).
 | Windows x64 | `packaging/dist/moskito-<version>-win-x64.zip` (portable) |
 | Windows (installateur) | `packaging/dist/moskito-<version>-win-x64-setup.exe` (Inno Setup) |
 
+Les scripts `build-linux.sh` et `build-windows-cross.sh` rangent ensuite ces
+fichiers dans `packaging/dist/a-tester/`, et déplacent ceux qu'ils remplacent dans
+`packaging/dist/archives/<version>/` (sauf en intégration continue). Ce qui est en
+ligne se garde dans `packaging/dist/publiees/<version>/`.
+
 Tous les scripts sont **idempotents** (relançables, sorties remplacées) et
 détectent les outils optionnels : seul `cargo` est obligatoire, plus
 `dpkg-deb` pour le `.deb`. Si `crates/moskito-app/` n'existe pas encore, ils
@@ -100,8 +105,8 @@ Le script :
 ```
 
 `postinst`/`postrm` rafraîchissent les caches de menus/icônes (silencieux si
-absents). Installation : `sudo apt install ./packaging/dist/moskito-<v>-amd64.deb`
-ou `sudo dnf install ./packaging/dist/moskito-<v>-1.x86_64.rpm`.
+absents). Installation : `sudo apt install ./packaging/dist/a-tester/moskito-<v>-amd64.deb`
+ou `sudo dnf install ./packaging/dist/a-tester/moskito-<v>-1.x86_64.rpm`.
 
 ### RPM : deux chemins
 

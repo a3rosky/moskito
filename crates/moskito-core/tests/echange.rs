@@ -75,3 +75,19 @@ fn importer_deux_fois_ne_duplique_pas_les_identifiants() {
     assert_eq!(cible.children.len(), 2);
     assert_ne!(cible.children[0].id, cible.children[1].id);
 }
+
+#[test]
+fn un_export_chiffre_coute_cher_a_deviner() {
+    let mut source = moskito_core::model::ConnectionTree::nouveau();
+    let mut connexion = moskito_core::model::NodeInfo::connexion("Demo");
+    connexion.password = "motdepasse-demo".to_string();
+    source.racine.children.push(connexion);
+    let fichier = moskito_core::echange::exporter(&source, &[], Some("phrase-demo")).unwrap();
+    let iterations: u32 = fichier
+        .split("KdfIterations=\"")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .and_then(|s| s.parse().ok())
+        .expect("attribut KdfIterations");
+    assert!(iterations >= 100_000, "{iterations} itérations seulement");
+}

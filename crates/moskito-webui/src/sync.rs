@@ -41,6 +41,8 @@ pub struct EtatSync {
     pub message: String,
     /// Derniers changements (les plus récents d'abord).
     pub changements: Vec<Changement>,
+    /// Le serveur est revenu en arrière : rien n'est échangé sans décision.
+    pub recul: bool,
 }
 
 /// Commande envoyée au worker.
@@ -49,6 +51,8 @@ enum CommandeSync {
     Pousser,
     /// Un import de l'état distant.
     Importer,
+    /// Renvoyer la version de ce poste (retour en arrière du serveur).
+    Imposer,
     /// Arrêt du worker.
     Arret,
 }
@@ -79,6 +83,7 @@ impl WorkerSync {
                 dernier_passage: None,
                 message: "Synchronisation désactivée".to_string(),
                 changements: Vec::new(),
+                recul: false,
             })),
         }
     }
@@ -91,6 +96,7 @@ impl WorkerSync {
             dernier_passage: None,
             message: String::new(),
             changements: Vec::new(),
+            recul: false,
         });
         etat.changements = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
         etat
@@ -104,6 +110,11 @@ impl WorkerSync {
     /// Demande un import de l'état distant (non bloquant).
     pub fn importer(&self) {
         self.envoyer(CommandeSync::Importer);
+    }
+
+    /// Demande de renvoyer la version de ce poste (non bloquant).
+    pub fn imposer(&self) {
+        self.envoyer(CommandeSync::Imposer);
     }
 
     /// Vide le cache local de synchronisation (journal + état affiché).
@@ -133,7 +144,7 @@ impl WorkerSync {
     /// Le mode « Dossier partagé » ne nécessite aucun worker : le coffre vit
     /// directement dans le dossier. Le mode « Serveur Moskito » synchronise
     /// l'unique blob `moskito.dat`, chiffré avec le mot de passe du coffre.
-    pub fn demarrer(&self, options: &AppOptions, mot_de_passe: &str) {
+    pub fn demarrer(&self, options: &AppOptions, mot_de_passe: &str, coffre_vide: bool) {
         // Arrêt de l'éventuel worker précédent.
         self.envoyer(CommandeSync::Arret);
         let mode = match options.sync_mode {
@@ -176,7 +187,9 @@ impl WorkerSync {
         let jeton = options.sync_token.clone();
         let secret = mot_de_passe.to_string();
         let periode = options.sync_auto.then(|| periode(&options.sync_check_frequency));
-        let importer_au_demarrage = options.sync_import_on_start;
+        // Un coffre neuf, ou « importer au démarrage » : à la première
+        // rencontre, le serveur l'emporte et n'est pas écrasé.
+        let distant_prioritaire = options.sync_import_on_start || coffre_vide;
         let garder_conflits = options.sync_keep_conflict_backup;
         let config_dir = AppOptions::config_dir();
         let chemin_coffre = crate::modele::chemin_coffre(options);
@@ -196,8 +209,11 @@ impl WorkerSync {
                 // Un seul blob : le coffre chiffré lui-même.
                 moteur.add_blob(SyncBlobSpec::new("moskito", chemin));
                 moteur.garder_les_conflits(garder_conflits);
-                if importer_au_demarrage {
-                    consigner(moteur.import_remote(), &journal, &etat, "importe");
+                moteur.distant_prioritaire(distant_prioritaire);
+                // Un passage et non un import forcé : une modification faite
+                // hors ligne est poussée, pas remplacée par l'ancienne copie.
+                if distant_prioritaire {
+                    consigner(moteur.sync_once(), &journal, &etat, "importe");
                 }
                 boucle_worker(moteur, recepteur, periode, &journal, &etat);
             })
@@ -250,6 +266,10 @@ fn boucle_worker<T: moskito_sync::SyncTransport, K: moskito_sync::KeyProvider>(
         };
         match commande {
             CommandeSync::Arret => break,
+            CommandeSync::Imposer => {
+                let rapport = moteur.imposer_local();
+                consigner(rapport, journal, etat, "pousse");
+            }
             CommandeSync::Pousser => {
                 let rapport = moteur.sync_once();
                 consigner(rapport, journal, etat, "pousse");
@@ -314,6 +334,7 @@ fn consigner(
             }
             if let Ok(mut etat) = etat.lock() {
                 etat.dernier_passage = Some(date);
+                etat.recul = rapport.errors.iter().any(|e| e.contains("plus ancienne"));
                 etat.message = rapport.message;
             }
         }

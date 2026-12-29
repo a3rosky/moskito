@@ -23,6 +23,7 @@ l'anonymisation comptent autant que le code.
 | `src/Moskito.SyncServer/` | Serveur de synchro (Minimal API, blobs versionnés, jeton Bearer) |
 | `tests/mRemoteNG.Core.Tests/` | Suite xunit du noyau .NET, fixtures **fictives uniquement** |
 | `packaging/` | `rust/` (paquets de l'application livrée), `windows/` (Inno Setup) ; `deb/`, `rpm/`, `flatpak/` empaquettent encore la version .NET |
+| `packaging/dist/` (non versionné) | `a-tester/` (dernier paquet), `publiees/<version>/`, `archives/<version>/` — ranger au fur et à mesure |
 | `tools/make-assets.py` | Régénère logo transparent + icônes depuis `moskito-logo.png` |
 | `docs/` | Documentation et captures — **données de démonstration uniquement** |
 | `upstream/` | Clone amont (non versionné) |

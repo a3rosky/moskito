@@ -7,9 +7,14 @@
 //! paquet = « MKSV1 » ‖ sel(16) ‖ nonce(12) ‖ empreinte(16) ‖ chiffré
 //! clé    = PBKDF2-HMAC-SHA256( octets_UTF-8(secret), sel, 100 000 ) → 32 octets
 //! ```
+//!
+//! Un coffre au format « MOSKITO2 » (Argon2id) voyage sous l'en-tête « MKSV2 »,
+//! de même forme mais dérivé par Argon2id : sinon le mot de passe se devinerait
+//! sur l'enveloppe.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use argon2::{Algorithm, Argon2, Params, Version};
 use rand::RngCore;
 use sha2::Sha256;
 
@@ -17,6 +22,10 @@ use crate::SyncError;
 
 /// Signature du paquet (identique à `SyncCrypto.Magic`).
 pub const MAGIC: &[u8] = b"MKSV1";
+/// Signature d'un paquet dérivé par Argon2id.
+pub const MAGIC_V2: &[u8] = b"MKSV2";
+/// Début d'un coffre qui réclame l'enveloppe « MKSV2 ».
+const COFFRE_V2: &[u8] = b"MOSKITO2\n";
 /// Taille du sel aléatoire par blob.
 pub const SALT_SIZE: usize = 16;
 /// Taille du nonce GCM.
@@ -40,7 +49,8 @@ pub fn encrypt(plain: &[u8], secret: &str) -> Result<Vec<u8>, SyncError> {
     rand::thread_rng().fill_bytes(&mut salt);
     rand::thread_rng().fill_bytes(&mut nonce);
 
-    let key = derive(secret, &salt);
+    let magic = if plain.starts_with(COFFRE_V2) { MAGIC_V2 } else { MAGIC };
+    let key = derive(secret, &salt, magic == MAGIC_V2)?;
     let sealed = Aes256Gcm::new_from_slice(&key)
         .expect("clé AES-256 de 32 octets")
         .encrypt(Nonce::from_slice(&nonce), plain)
@@ -49,7 +59,7 @@ pub fn encrypt(plain: &[u8], secret: &str) -> Result<Vec<u8>, SyncError> {
     // `sealed` = chiffré ‖ empreinte : le paquet place l'empreinte avant le chiffré.
     let (cipher, tag) = sealed.split_at(sealed.len() - TAG_SIZE);
     let mut packet = Vec::with_capacity(MAGIC.len() + SALT_SIZE + NONCE_SIZE + TAG_SIZE + cipher.len());
-    packet.extend_from_slice(MAGIC);
+    packet.extend_from_slice(magic);
     packet.extend_from_slice(&salt);
     packet.extend_from_slice(&nonce);
     packet.extend_from_slice(tag);
@@ -66,16 +76,21 @@ pub fn decrypt(packet: &[u8], secret: &str) -> Result<Vec<u8>, SyncError> {
     }
 
     let header = MAGIC.len() + SALT_SIZE + NONCE_SIZE + TAG_SIZE;
-    if packet.len() < header || &packet[..MAGIC.len()] != MAGIC {
+    if packet.len() < header {
         return Err(SyncError::InvalidPacket);
     }
+    let argon = match &packet[..MAGIC.len()] {
+        m if m == MAGIC => false,
+        m if m == MAGIC_V2 => true,
+        _ => return Err(SyncError::InvalidPacket),
+    };
 
     let salt = &packet[MAGIC.len()..MAGIC.len() + SALT_SIZE];
     let nonce = &packet[MAGIC.len() + SALT_SIZE..MAGIC.len() + SALT_SIZE + NONCE_SIZE];
     let tag = &packet[MAGIC.len() + SALT_SIZE + NONCE_SIZE..header];
     let cipher = &packet[header..];
 
-    let mut key = derive(secret, salt);
+    let mut key = derive(secret, salt, argon)?;
     let engine = Aes256Gcm::new_from_slice(&key).expect("clé AES-256 de 32 octets");
     key.fill(0);
 
@@ -87,9 +102,18 @@ pub fn decrypt(packet: &[u8], secret: &str) -> Result<Vec<u8>, SyncError> {
         .map_err(|_| SyncError::DecryptionFailed)
 }
 
-/// Dérive la clé AES-256 : PBKDF2-HMAC-SHA256, 100 000 itérations.
-fn derive(secret: &str, salt: &[u8]) -> [u8; KEY_SIZE] {
+/// Dérive la clé AES-256 : PBKDF2-HMAC-SHA256 (100 000 itérations), ou
+/// Argon2id (64 Mio, 3 passes) pour l'enveloppe « MKSV2 ».
+fn derive(secret: &str, salt: &[u8], argon: bool) -> Result<[u8; KEY_SIZE], SyncError> {
     let mut key = [0u8; KEY_SIZE];
-    pbkdf2::pbkdf2_hmac::<Sha256>(secret.as_bytes(), salt, ITERATIONS, &mut key);
-    key
+    if argon {
+        let params = Params::new(64 * 1024, 3, 1, Some(KEY_SIZE))
+            .map_err(|e| SyncError::EncryptionFailed(e.to_string()))?;
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(secret.as_bytes(), salt, &mut key)
+            .map_err(|e| SyncError::EncryptionFailed(e.to_string()))?;
+    } else {
+        pbkdf2::pbkdf2_hmac::<Sha256>(secret.as_bytes(), salt, ITERATIONS, &mut key);
+    }
+    Ok(key)
 }

@@ -122,6 +122,7 @@ pub struct SyncEngine<T: SyncTransport, K: KeyProvider> {
     message: String,
     conflicts: Vec<String>,
     sans_copie_de_conflit: bool,
+    distant_prioritaire: bool,
 }
 
 impl<T: SyncTransport, K: KeyProvider> SyncEngine<T, K> {
@@ -141,12 +142,91 @@ impl<T: SyncTransport, K: KeyProvider> SyncEngine<T, K> {
             message: "Synchronisation inactive.".to_string(),
             conflicts: Vec::new(),
             sans_copie_de_conflit: false,
+            distant_prioritaire: false,
         }
     }
 
     /// Réglage « Conserver un backup en cas de conflit » (activé par défaut).
     pub fn garder_les_conflits(&mut self, garder: bool) {
         self.sans_copie_de_conflit = !garder;
+    }
+
+    /// À la première rencontre avec un distant peuplé, le distant l'emporte
+    /// quelle que soit la date du fichier local (coffre neuf, ou réglage
+    /// « importer au démarrage »).
+    pub fn distant_prioritaire(&mut self, oui: bool) {
+        self.distant_prioritaire = oui;
+    }
+
+    /// Renvoie la version de ce poste par-dessus le distant, après en avoir
+    /// gardé une copie : sortie d'un retour en arrière refusé.
+    pub fn imposer_local(&mut self) -> Result<SyncReport, SyncError> {
+        let Some(secret) = self.secret() else {
+            return Err(SyncError::EmptySecret);
+        };
+        let remote = self.list_remote()?;
+        let mut outcome = CycleOutcome::default();
+        for index in 0..self.blobs.len() {
+            let spec = self.blobs[index].clone();
+            let Some(content) = util::read_local(&spec.file_path) else {
+                continue;
+            };
+            let expected = match remote.get(&spec.name) {
+                Some(info) => {
+                    self.garder_le_distant(&spec, &secret)?;
+                    info.version
+                }
+                None => 0,
+            };
+            let cipher = crypto::encrypt(&content, &secret)?;
+            let version = self.transport.put(&spec.name, &cipher, expected)?;
+            self.state.set(
+                &spec.name,
+                Some(&state::hash(&content)),
+                version,
+                Some(&state::hash(&cipher)),
+            );
+            outcome.pushed.push(spec.name.clone());
+        }
+        self.state.set_last_sync_utc(SystemTime::now());
+        self.state.save();
+        self.failures = 0;
+        let message = "Version de ce poste renvoyée.";
+        self.set_state(SyncStatus::Idle, message);
+        Ok(self.report(SyncStatus::Idle, message, outcome, Vec::new()))
+    }
+
+    /// Copie « *.distant-<date> » du contenu distant avant qu'il soit écrasé,
+    /// même quand les copies de conflit sont désactivées. Un distant illisible
+    /// (autre mot de passe) est gardé tel quel, chiffré.
+    fn garder_le_distant(&mut self, spec: &SyncBlobSpec, secret: &str) -> Result<(), SyncError> {
+        let Some(blob) = self.transport.get(&spec.name)? else {
+            return Ok(());
+        };
+        let content = crypto::decrypt(&blob.content, secret).unwrap_or(blob.content);
+        self.copier(&spec.file_path, "distant", &content);
+        Ok(())
+    }
+
+    /// Le distant est-il revenu en arrière depuis la dernière synchro ?
+    fn recul(&mut self, name: &str, info: &BlobInfo) -> Result<Option<String>, SyncError> {
+        let (_, connue, _) = self.state.get(name);
+        if info.version < connue {
+            return Ok(Some(format!(
+                "le distant propose une version plus ancienne (v{} au lieu de v{connue}) : \
+                 rien n'a été remplacé.",
+                info.version
+            )));
+        }
+        let rejoue = self
+            .transport
+            .get(name)?
+            .is_some_and(|blob| self.state.was_replaced(name, &state::hash(&blob.content)));
+        Ok(rejoue.then(|| {
+            "le distant redonne une version plus ancienne que la dernière synchronisée : \
+             rien n'a été remplacé."
+                .to_string()
+        }))
     }
 
     /// Déclare un fichier suivi (nom du blob distant, chemin local).
@@ -432,6 +512,13 @@ impl<T: SyncTransport, K: KeyProvider> SyncEngine<T, K> {
         let remote_changed = info.version != remote_version || remote_rewritten;
         let first_encounter = remote_version == 0;
 
+        // Serveur restauré ou rejoué : ni appliquer, ni écraser sans accord.
+        if remote_changed && !first_encounter {
+            if let Some(message) = self.recul(&spec.name, &info)? {
+                return Ok(BlobOutcome::Error(message));
+            }
+        }
+
         if let Some(content) = local.as_deref().filter(|_| local_changed) {
             if !remote_changed {
                 // Distant inchangé depuis notre dernière synchro : poussée simple.
@@ -450,10 +537,14 @@ impl<T: SyncTransport, K: KeyProvider> SyncEngine<T, K> {
                     Err(SyncError::VersionConflict { .. }) => {}
                     Err(error) => return Err(error),
                 }
-            } else if first_encounter && !remote_is_newer(&spec.file_path, &info) {
+            } else if first_encounter
+                && !self.distant_prioritaire
+                && !remote_is_newer(&spec.file_path, &info)
+            {
                 // Première rencontre avec un distant peuplé (changement de mode,
                 // nouvelle machine) et le local est le plus récent : l'état local
                 // reste la référence — poussée complète par-dessus le distant.
+                self.garder_le_distant(spec, secret)?;
                 let cipher = crypto::encrypt(content, secret)?;
                 match self.transport.put(&spec.name, &cipher, info.version) {
                     Ok(version) => self.state.set(
@@ -534,8 +625,12 @@ impl<T: SyncTransport, K: KeyProvider> SyncEngine<T, K> {
         if self.sans_copie_de_conflit {
             return;
         }
+        self.copier(file_path, "conflict", content);
+    }
+
+    fn copier(&mut self, file_path: &Path, genre: &str, content: &[u8]) {
         let base = format!(
-            "{}.conflict-{}",
+            "{}.{genre}-{}",
             file_path.display(),
             iso::format_compact(iso::now())
         );

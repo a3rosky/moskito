@@ -1,6 +1,6 @@
 [package]
 name = "moskito-core"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Noyau portable Moskito : modèle de connexions, confCons.xml mRemoteNG, coffre chiffré, import CSV"
 license = "GPL-2.0-or-later"
@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 # Crypto : AES-GCM (format mRemoteNG « moderne ») + legacy AES-CBC/MD5 (v2.5)
 aes-gcm = "0.10"
+argon2 = "0.5"
 cbc = { version = "0.1", features = ["alloc"] }
 aes = "0.8"
 md-5 = "0.10"

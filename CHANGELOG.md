@@ -6,6 +6,83 @@ Ce que chaque version de Moskito a ajouté. Numérotation `majeur.mineur.correct
 - **+0.1.0 pour une évolution importante** (1.0.x → 1.1.0 → 1.2.0…) ;
 - **+1.0.0 pour un changement majeur** (→ 2.0.0…).
 
+## v1.5.3 — 2026-12-29
+
+Paquets : Windows x64 (zip portable) et Linux x64 (`.deb`, `.rpm`, `.tar.gz`).
+Sous Linux, il faut **glibc 2.38 ou plus récent**.
+
+**Si plusieurs postes partagent le même coffre** (dossier partagé ou serveur),
+mettez-les tous à jour avant de renforcer son chiffrement : les versions
+précédentes ne savent pas lire le nouveau format et répondent « Mot de passe
+incorrect ». Pour revenir à une version précédente, remettez à la place de
+`moskito.dat` la copie `moskito.dat.avant-1.5.3-<date>` gardée à côté.
+
+### Ajouté
+- **Identifiants du coffre** (bouton « Coffre » de la barre principale) : les créer, les modifier, les
+  supprimer, voir qui s'en sert, et les choisir dans chaque connexion, dossier,
+  nouvelle connexion ou connexion rapide. Un dossier transmet le sien.
+- **Un seul coffre** : tout mot de passe saisi ou importé sur une connexion y
+  a sa fiche, partagée entre les connexions identiques. Ceux déjà saisis sont
+  repris à la première ouverture, après copie du coffre en
+  `moskito.dat.avant-identifiants-<date>`. Modifier un identifiant partagé
+  demande s'il vaut pour toutes les connexions ou pour celle-ci seule.
+- **Bouton « Héritage »** dans les propriétés : reprendre les identifiants du
+  dossier, et voir d'un coup d'œil si c'est le cas.
+- « Enregistrer » referme la fenêtre du coffre, qui a aussi « Annuler ».
+- **Bouton « SFTP »** dans la barre principale.
+- **Gestionnaire de fichiers SFTP** : ce poste et le serveur côte à côte, dossiers
+  entiers, avancement et arrêt, glisser-déposer, renommer, supprimer, droits.
+- **Éditeur de fichiers** intégré, des deux côtés, avec choix de l'encodage, et
+  aperçu des images.
+- **Palette Ctrl+K** (Ctrl+Maj+K dans un terminal ou un bureau distant) :
+  connexions, onglets et commandes.
+- **Connexion rapide** (`ssh user-demo@demo.example`), sans rien enregistrer.
+- **Vue partagée** : deux ou trois sessions côte à côte, ou grille 2 × 2, avec
+  quatre boutons dessinés à droite des onglets.
+- **Changement du mot de passe du coffre** (Paramètres → Identifiants).
+- **Verrouillage avec la session du poste** (réglage actif par défaut), et
+  « Verrouiller le coffre » dans le menu Session.
+
+### Sécurité
+- Un nom de connexion ne peut plus faire exécuter de code dans l'interface.
+- Un collage dans un champ (mot de passe compris) ne part plus vers la session.
+- Coffre verrouillé, plus aucune action n'est acceptée sans son mot de passe.
+- **RDP : un certificat non vérifiable est montré à la première connexion**, puis
+  comparé. La question se pose donc une fois par connexion.
+- Le fichier des réglages n'est lisible que par son propriétaire (Linux).
+- Le coffre dérive sa clé par **Argon2id**. Un coffre local est converti à la
+  première ouverture, l'ancien est gardé en `moskito.dat.avant-1.5.3-<date>` ; un
+  coffre partagé reste à l'ancien format jusqu'à votre demande.
+- Les exports chiffrés passent de 1 000 à 100 000 itérations.
+- Le mot de passe mémorisé est confié au **trousseau du système**. Sans
+  trousseau, il n'est plus mémorisé.
+- Le jeton du serveur de synchro est **chiffré par le mot de passe du coffre**
+  dans `options.json`, dès la première ouverture.
+- **Synchronisation par serveur** : une version plus ancienne que la dernière
+  reçue n'est plus appliquée (« Renvoyer ma version » ou « Importer » pour
+  décider) ; un coffre neuf ne remplace plus celui du serveur ; ce qui est
+  écrasé à la première rencontre est gardé en `*.distant-<date>`.
+- Une séquence de terminal sans fin envoyée par un serveur ne remplit plus la
+  mémoire.
+
+### Changé
+- **Le verrouillage du coffre ne ferme plus les sessions.** Elles restent
+  ouvertes, mais ni clavier ni souris ne les atteignent avant le déverrouillage.
+
+### Corrigé
+- Menus dépliés : bord net, et sous Linux la barre de défilement de la liste
+  ne les traverse plus.
+- Un dossier peut de nouveau se créer à la racine (« + » ou clic droit sous
+  l'arbre).
+- Après la création du coffre puis son verrouillage, l'écran propose bien
+  « Déverrouiller ».
+- Windows Hello ne répond plus « This is an invalid domain » : l'interface
+  s'ouvre sur `localhost`.
+- Au démarrage, la synchro ne remplace plus par la copie du serveur une
+  modification faite hors ligne.
+- Un envoi SFTP interrompu ne laisse plus un fichier tronqué à la place de
+  l'ancien.
+
 ## v1.5.2 — 2026-12-29
 
 Paquets : Windows x64 (zip portable) et Linux x64 (`.deb`, `.rpm`, `.tar.gz`).

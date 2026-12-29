@@ -1,6 +1,6 @@
 [package]
 name = "moskito-webui"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Interface web de Moskito : serveur local, API REST/WebSocket et UI embarquée."
 license = "GPL-2.0-or-later"
@@ -22,6 +22,13 @@ tracing = "0.1"
 tracing-log = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 
+# Trousseau du système : mémorisation du mot de passe du coffre.
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "windows-native"] }
+# Gestionnaire de fichiers : corbeille du poste, encodages, envoi au fil de l'eau.
+trash = "5"
+encoding_rs = "0.8"
+base64 = "0.22"
+tokio-util = { version = "0.7", features = ["io"] }
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 serde = { version = "1", features = ["derive"] }

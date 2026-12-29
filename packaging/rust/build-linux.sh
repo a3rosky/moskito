@@ -273,3 +273,4 @@ else
 fi
 
 echo "Terminé : $DEB_OUT"
+bash packaging/rust/ranger.sh "$DIST/moskito-$VERSION"-*

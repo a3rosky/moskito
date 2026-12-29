@@ -13,18 +13,21 @@
 //! automatiquement au premier déverrouillage (copies conservées en `.bak`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use moskito_core::arbre;
-use moskito_core::coffre::{Coffre, NOM_FICHIER};
+use moskito_core::coffre::{Coffre, NOM_FICHIER, est_ancien};
 use moskito_core::confcons;
 use moskito_core::credential::{self, CredentialSource};
 use moskito_core::model::{ConnectionTree, NodeInfo, Protocol, MOT_DE_PASSE_DEFAUT};
 use moskito_core::options::{shorten_path, AppOptions, SyncModeOption};
 use moskito_core::vault::VaultItem;
+use moskito_sync::crypto;
 
-use crate::dto::NoeudJson;
+use crate::dto::{NoeudJson, Recu};
+use crate::memoire::Memoire;
 
 /// Résultat du déverrouillage du coffre.
 pub enum SortieDeverrouillage {
@@ -59,6 +62,14 @@ pub struct Modele {
     /// Mots de passe saisis mais non enregistrés (réglage « mémoriser » coupé),
     /// gardés le temps de l'exécution.
     pub secrets: std::collections::HashMap<String, String>,
+    /// Vrai si le coffre est au format d'avant la 1.5.3 et doit le rester
+    /// (partagé avec d'autres postes, tant que l'utilisateur n'a pas confirmé).
+    pub format_ancien: bool,
+    /// Copie de `verrouille` lisible sans attendre le verrou du modèle (les
+    /// frappes des sessions passent par là pendant qu'un coffre s'écrit).
+    pub drapeau: Arc<AtomicBool>,
+    /// Connexions rapides : jamais enregistrées, oubliées au verrouillage.
+    pub rapides: std::collections::HashMap<String, NodeInfo>,
 }
 
 impl Modele {
@@ -87,9 +98,13 @@ impl Modele {
             message,
             options,
             secrets: Default::default(),
+            format_ancien: false,
+            drapeau: Arc::new(AtomicBool::new(true)),
+            rapides: Default::default(),
         };
         // Mémorisation encore valide : le coffre s'ouvre tout seul.
-        if let Some(mdp) = souvenir_valide() {
+        // Les tests ne touchent jamais au trousseau du poste.
+        if let Some(mdp) = Memoire::du_poste().mot_de_passe().filter(|_| !cfg!(test)) {
             let _ = modele.deverrouiller(&mdp);
         }
         modele
@@ -113,10 +128,34 @@ impl Modele {
             self.arbre = coffre.arbre;
             self.identifiants = coffre.identifiants;
             self.mot_de_passe = mot_de_passe.to_string();
-            self.verrouille = false;
+            self.marquer(false);
             self.modifie = false;
             self.dernier_chargement = date_fichier(&self.chemin_fichier);
+            self.premiere_fois = false;
             self.message = format!("Coffre ouvert : {}", self.chemin_affiche());
+            self.format_ancien = est_ancien(&contenu);
+            // Les identifiants saisis dans les connexions entrent au coffre,
+            // après copie du fichier tel qu'il était.
+            let repris = self.ranger_identifiants();
+            if repris {
+                if let Err(e) = self.copie_de_secours("avant-identifiants") {
+                    tracing::warn!("copie du coffre impossible : {e}");
+                }
+            }
+            // Un coffre propre à ce poste change de format tout de suite ; un
+            // coffre partagé attend que l'utilisateur le demande.
+            if self.format_ancien && !self.coffre_partage() {
+                match self.renforcer() {
+                    Ok(()) => self.message = "Coffre ouvert et renforcé (nouveau chiffrement).".to_string(),
+                    Err(e) => tracing::warn!("conversion du coffre impossible : {e}"),
+                }
+            }
+            if repris && self.modifie {
+                if let Err(e) = self.enregistrer() {
+                    tracing::warn!("identifiants repris mais non enregistrés : {e}");
+                }
+            }
+            self.proteger_jeton();
             Ok(SortieDeverrouillage::Deverrouille)
         } else {
             // Première utilisation : migration de l'ancienne configuration
@@ -126,8 +165,9 @@ impl Modele {
             let migre = self.migrer_legacy();
             self.arbre.mot_de_passe_maitre = mot_de_passe.to_string();
             self.mot_de_passe = mot_de_passe.to_string();
-            self.verrouille = false;
+            self.marquer(false);
             self.modifie = true;
+            self.format_ancien = false;
             match self.enregistrer() {
                 Ok(()) => {
                     self.message = if migre {
@@ -135,6 +175,8 @@ impl Modele {
                     } else {
                         format!("Coffre créé : {}", self.chemin_affiche())
                     };
+                    self.premiere_fois = false;
+                    self.proteger_jeton();
                     Ok(SortieDeverrouillage::Cree)
                 }
                 Err(erreur) => Err(erreur),
@@ -146,7 +188,8 @@ impl Modele {
     /// existent à côté du coffre. Renvoie vrai si une migration a eu lieu.
     fn migrer_legacy(&mut self) -> bool {
         let legacy = chemin_legacy();
-        if !legacy.exists() {
+        // Les tests ne touchent jamais à la configuration du poste.
+        if cfg!(test) || !legacy.exists() {
             return false;
         }
         let contenu = std::fs::read_to_string(&legacy).unwrap_or_default();
@@ -187,13 +230,17 @@ impl Modele {
                 let _ = std::fs::copy(&self.chemin_fichier, &secours);
             }
         }
+        self.ranger_identifiants();
         let mut coffre = Coffre {
             arbre: self.arbre.clone(),
             identifiants: self.identifiants.clone(),
         };
-        let contenu = coffre
-            .chiffrer(&self.mot_de_passe)
-            .map_err(|e| format!("Chiffrement impossible : {e}"))?;
+        let contenu = if self.format_ancien {
+            coffre.chiffrer_ancien(&self.mot_de_passe)
+        } else {
+            coffre.chiffrer(&self.mot_de_passe)
+        }
+        .map_err(|e| format!("Chiffrement impossible : {e}"))?;
         if let Some(parent) = self.chemin_fichier.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -207,6 +254,133 @@ impl Modele {
         self.modifie = false;
         self.dernier_chargement = date_fichier(&self.chemin_fichier);
         self.message = format!("Coffre enregistré : {}", self.chemin_affiche());
+        Ok(())
+    }
+
+    fn marquer(&mut self, verrouille: bool) {
+        self.verrouille = verrouille;
+        self.drapeau.store(verrouille, Ordering::Relaxed);
+    }
+
+    /// Prépare une connexion rapide et renvoie son identifiant.
+    pub fn connexion_rapide(&mut self, mut noeud: NodeInfo) -> Result<String, String> {
+        if self.verrouille {
+            return Err("Le coffre est verrouillé".to_string());
+        }
+        if noeud.hostname.trim().is_empty() {
+            return Err("Aucun hôte indiqué".to_string());
+        }
+        // Sans mot de passe, comme « ssh hôte » : clés du profil et agent.
+        if noeud.protocol == Protocol::SSH2 && noeud.password.is_empty() {
+            noeud.extra.push(("Ssh.Methode".to_string(), "Clé privée".to_string()));
+            noeud.extra.push(("Ssh.Agent".to_string(), "true".to_string()));
+        }
+        noeud.id = format!("rapide-{}", arbre::nouvel_id());
+        let id = noeud.id.clone();
+        self.rapides.insert(id.clone(), noeud);
+        Ok(id)
+    }
+
+    /// Le jeton du serveur de synchro ne reste sur le disque que chiffré par
+    /// le mot de passe du coffre ; en mémoire, il n'est lisible qu'ouvert.
+    pub fn proteger_jeton(&mut self) {
+        use base64::Engine as _;
+        let base64 = base64::engine::general_purpose::STANDARD;
+        self.options.jeton_protege = false;
+        if !self.options.sync_token.is_empty() {
+            let Ok(chiffre) = crypto::encrypt(self.options.sync_token.as_bytes(), &self.mot_de_passe)
+            else {
+                return;
+            };
+            self.options.sync_token_chiffre = base64.encode(chiffre);
+            self.options.jeton_protege = true;
+            if !cfg!(test) {
+                self.options.save();
+            }
+        } else if !self.options.sync_token_chiffre.is_empty() {
+            let clair = base64
+                .decode(&self.options.sync_token_chiffre)
+                .ok()
+                .and_then(|c| crypto::decrypt(&c, &self.mot_de_passe).ok())
+                .and_then(|c| String::from_utf8(c).ok());
+            match clair {
+                Some(jeton) => {
+                    self.options.sync_token = jeton;
+                    self.options.jeton_protege = true;
+                }
+                None => tracing::warn!("jeton de synchro illisible avec ce mot de passe"),
+            }
+        }
+    }
+
+    /// Vrai pour un coffre sans connexion ni identifiant.
+    pub fn est_vide(&self) -> bool {
+        self.arbre.racine.children.is_empty() && self.identifiants.is_empty()
+    }
+
+    /// Vrai si d'autres postes lisent ce coffre (dossier partagé ou serveur).
+    pub fn coffre_partage(&self) -> bool {
+        match self.options.sync_mode {
+            SyncModeOption::Off => false,
+            SyncModeOption::Folder => !self.options.sync_folder.trim().is_empty(),
+            SyncModeOption::Server => true,
+        }
+    }
+
+    /// Copie datée du coffre tel qu'il est, à côté de lui.
+    fn copie_de_secours(&self, motif: &str) -> Result<PathBuf, String> {
+        let copie = self
+            .chemin_fichier
+            .with_file_name(format!("{NOM_FICHIER}.{motif}-{}", horodatage_compact()));
+        std::fs::copy(&self.chemin_fichier, &copie)
+            .map_err(|e| format!("Copie de sécurité impossible : {e}"))?;
+        Ok(copie)
+    }
+
+    /// Passe le coffre au chiffrement de la 1.5.3, après en avoir gardé une copie.
+    pub fn renforcer(&mut self) -> Result<(), String> {
+        if self.verrouille {
+            return Err("Le coffre est verrouillé".to_string());
+        }
+        if !self.format_ancien {
+            return Ok(());
+        }
+        if self.change_sur_le_disque() {
+            return Err("Le coffre a changé sur le disque : rechargez-le d'abord".to_string());
+        }
+        self.copie_de_secours("avant-1.5.3")?;
+        self.format_ancien = false;
+        let resultat = self.enregistrer();
+        self.format_ancien = resultat.is_err();
+        resultat
+    }
+
+    /// Change le mot de passe du coffre. La mémorisation et l'empreinte, liées
+    /// à l'ancien, sont effacées par l'appelant.
+    pub fn changer_mot_de_passe(&mut self, ancien: &str, nouveau: &str) -> Result<(), String> {
+        if self.verrouille {
+            return Err("Le coffre est verrouillé".to_string());
+        }
+        if ancien != self.mot_de_passe {
+            return Err("Le mot de passe actuel est incorrect".to_string());
+        }
+        if nouveau.chars().count() < 8 {
+            return Err("Le nouveau mot de passe doit compter au moins 8 caractères".to_string());
+        }
+        if nouveau == ancien {
+            return Err("Le nouveau mot de passe est identique à l'actuel".to_string());
+        }
+        if self.change_sur_le_disque() {
+            return Err("Le coffre a changé sur le disque : rechargez-le d'abord".to_string());
+        }
+        self.mot_de_passe = nouveau.to_string();
+        self.modifie = true;
+        if let Err(e) = self.enregistrer() {
+            self.mot_de_passe = ancien.to_string();
+            return Err(e);
+        }
+        self.proteger_jeton();
+        self.message = "Mot de passe du coffre changé.".to_string();
         Ok(())
     }
 
@@ -228,7 +402,10 @@ impl Modele {
         self.identifiants = coffre.identifiants;
         self.modifie = false;
         self.dernier_chargement = date_fichier(&self.chemin_fichier);
+        // Un autre poste a pu le convertir, ou une ancienne version le réécrire.
+        self.format_ancien = est_ancien(&contenu);
         self.message = "Coffre rechargé depuis le disque.".to_string();
+        self.ranger_identifiants();
         Ok(())
     }
 
@@ -243,9 +420,11 @@ impl Modele {
         self.arbre = coffre.arbre;
         self.identifiants = coffre.identifiants;
         self.mot_de_passe = mot_de_passe.to_string();
-        self.verrouille = false;
+        self.marquer(false);
         self.premiere_fois = false;
+        self.ranger_identifiants();
         self.modifie = true;
+        self.proteger_jeton();
         self.message = "Coffre chargé — il remplace la configuration courante.".to_string();
         Ok(self.message.clone())
     }
@@ -388,6 +567,9 @@ impl Modele {
 
     /// Réglages d'une connexion, héritage compris.
     pub fn reglages(&self, id: &str) -> std::collections::BTreeMap<String, String> {
+        if let Some(noeud) = self.rapides.get(id) {
+            return crate::reglages::lire(&[noeud]);
+        }
         arbre::trouver_chemin(&self.arbre.racine, id)
             .map(|chemin| crate::reglages::lire(&chemin))
             .unwrap_or_default()
@@ -464,8 +646,13 @@ impl Modele {
         self.identifiants.clear();
         self.mot_de_passe.clear();
         self.secrets.clear();
-        self.verrouille = true;
-        self.message = "Coffre verrouillé après inactivité.".to_string();
+        self.rapides.clear();
+        if self.options.jeton_protege {
+            self.options.sync_token.clear();
+            self.options.jeton_protege = false;
+        }
+        self.marquer(true);
+        self.message = "Coffre verrouillé.".to_string();
         Ok(())
     }
 
@@ -478,17 +665,41 @@ impl Modele {
         if noeud.est_dossier() {
             return Err("Ce nœud est un dossier".to_string());
         }
+        let mut identifiants = self.identifiants_du_chemin(&chemin);
+        if let Some(secret) = self.secrets.get(id) {
+            identifiants.mot_de_passe = secret.clone();
+        }
+        Ok(identifiants)
+    }
+
+    /// Résolution pour le dernier nœud de `chemin`.
+    fn identifiants_du_chemin(&self, chemin: &[&NodeInfo]) -> Identifiants {
         let mut utilisateur =
-            NodeInfo::valeur_effective(&chemin, |n| n.username.as_str(), |h| h.username)
+            NodeInfo::valeur_effective(chemin, |n| n.username.as_str(), |h| h.username)
                 .to_string();
         let mut domaine =
-            NodeInfo::valeur_effective(&chemin, |n| n.domain.as_str(), |h| h.domain).to_string();
-        let mut mot_de_passe =
-            NodeInfo::valeur_effective(&chemin, |n| n.password.as_str(), |h| h.password)
-                .to_string();
+            NodeInfo::valeur_effective(chemin, |n| n.domain.as_str(), |h| h.domain).to_string();
+        // Ce qui fournit le mot de passe : la connexion, un dossier, ou un
+        // identifiant du coffre auquel l'un d'eux renvoie.
+        let mut mot_de_passe = String::new();
+        if let Some(source) = self.source_identifiants(chemin) {
+            mot_de_passe = source.password.clone();
+            let nom = crate::identifiants::nom_reference(source);
+            if let Some(item) = self.identifiants.iter().find(|i| i.nom.eq_ignore_ascii_case(&nom)) {
+                if mot_de_passe.is_empty() {
+                    mot_de_passe = item.mot_de_passe.clone();
+                    if utilisateur.is_empty() {
+                        utilisateur = item.utilisateur.clone();
+                        domaine = item.domaine.clone();
+                    }
+                }
+            }
+        }
         // Champ laissé vide : repris du dossier, si le réglage le permet.
+        // Un mot de passe propre à la connexion ne tire pas le reste avec lui
+        // quand le dossier renvoie au coffre.
         if self.options.inherit_folder_credentials {
-            let dossiers = dossiers_qui_transmettent(&chemin);
+            let dossiers = dossiers_qui_transmettent(chemin);
             let trouver = |champ: fn(&NodeInfo) -> &String| {
                 dossiers.iter().map(|d| champ(d)).find(|v| !v.is_empty()).cloned()
             };
@@ -498,35 +709,87 @@ impl Modele {
             if domaine.is_empty() {
                 domaine = trouver(|n| &n.domain).unwrap_or_default();
             }
-            if mot_de_passe.is_empty() {
-                mot_de_passe = trouver(|n| &n.password).unwrap_or_default();
-            }
         }
-        if let Some(secret) = self.secrets.get(id) {
-            mot_de_passe = secret.clone();
-        }
-        let reference = NodeInfo::valeur_effective(
-            &chemin,
-            |n| n.moskito_credential.as_str(),
-            |h| h.password,
-        )
-        .to_string();
-        if let CredentialSource::Vault(nom) = credential::source_de(&reference) {
-            if mot_de_passe.is_empty() {
-                if let Some(item) = self.identifiants.iter().find(|i| i.nom.eq_ignore_ascii_case(&nom)) {
-                    mot_de_passe = item.mot_de_passe.clone();
-                }
-            }
-        }
-        Ok(Identifiants {
+        Identifiants {
             utilisateur,
             domaine,
             mot_de_passe,
-        })
+        }
+    }
+
+    /// Arbre envoyé à la page, avec ce que chaque nœud reçoit de ses dossiers.
+    pub fn arbre_json(&self) -> NoeudJson {
+        let mut json = NoeudJson::de_noeud(&self.arbre.racine);
+        self.annoter_heritage(&mut vec![&self.arbre.racine], &mut json);
+        json
+    }
+
+    fn annoter_heritage<'a>(&self, chemin: &mut Vec<&'a NodeInfo>, json: &mut NoeudJson) {
+        let noeud: &'a NodeInfo = chemin[chemin.len() - 1];
+        if chemin.len() > 1 {
+            // Ce qu'il recevrait s'il n'avait rien à lui.
+            let mut sonde = NodeInfo::connexion("");
+            sonde.inheritance.username = true;
+            sonde.inheritance.domain = true;
+            sonde.inheritance.password = true;
+            let mut essai: Vec<&NodeInfo> = chemin[..chemin.len() - 1].to_vec();
+            essai.push(&sonde);
+            json.recu = self.source_identifiants(&essai).map(|source| {
+                let recus = self.identifiants_du_chemin(&essai);
+                Recu {
+                    dossier: source.name.clone(),
+                    utilisateur: recus.utilisateur,
+                    domaine: recus.domaine,
+                }
+            });
+            // Comme dans la résolution, un enfant direct de la racine n'hérite
+            // pas par les drapeaux.
+            json.herite = (noeud.inheritance.password && chemin.len() > 2)
+                || (self.options.inherit_folder_credentials
+                    && noeud.password.is_empty()
+                    && crate::identifiants::nom_reference(noeud).is_empty()
+                    && json.recu.is_some());
+        }
+        for (enfant, vu) in noeud.children.iter().zip(json.enfants.iter_mut()) {
+            chemin.push(enfant);
+            self.annoter_heritage(chemin, vu);
+            chemin.pop();
+        }
+    }
+
+    /// Nœud du chemin qui fournit le mot de passe : un mot de passe saisi ou
+    /// un renvoi au coffre, sur la connexion (héritage confCons compris) puis,
+    /// si le réglage le permet, sur le dossier le plus proche.
+    pub(crate) fn source_identifiants<'a>(&self, chemin: &[&'a NodeInfo]) -> Option<&'a NodeInfo> {
+        let fournit = |n: &&NodeInfo| {
+            !n.password.is_empty() || !crate::identifiants::nom_reference(n).is_empty()
+        };
+        let porteur: &'a NodeInfo = NodeInfo::valeur_effective(chemin, |n| n, |h| h.password);
+        if fournit(&porteur) {
+            return Some(porteur);
+        }
+        if !self.options.inherit_folder_credentials {
+            return None;
+        }
+        dossiers_qui_transmettent(chemin).into_iter().find(|d| fournit(d))
     }
 
     /// Connexion effective (héritage compris) prête à être ouverte.
     pub fn connexion_pour(&self, id: &str) -> Result<ConnexionEffective, String> {
+        if let Some(n) = self.rapides.get(id) {
+            return Ok(ConnexionEffective {
+                id: n.id.clone(),
+                nom: n.name.clone(),
+                hote: n.hostname.clone(),
+                port: n.port,
+                protocole: n.protocol,
+                identifiants: Identifiants {
+                    utilisateur: n.username.clone(),
+                    domaine: n.domain.clone(),
+                    mot_de_passe: n.password.clone(),
+                },
+            });
+        }
         let chemin = arbre::trouver_chemin(&self.arbre.racine, id)
             .ok_or_else(|| format!("Nœud introuvable : {id}"))?;
         let noeud = chemin.last().copied().unwrap();
@@ -633,60 +896,14 @@ fn chemin_legacy() -> PathBuf {
     AppOptions::connections_path()
 }
 
-/** Durée de mémorisation du mot de passe sur ce poste. */
-pub const DUREE_SOUVENIR_SECONDES: u64 = 30 * 24 * 3600;
-
-/// Mémorisation du mot de passe dans le profil utilisateur (30 jours).
-///
-/// La mémorisation est **optionnelle** et demandée explicitement par
-/// l'utilisateur. Le mot de passe est obscurci (jamais en clair) et assorti
-/// d'une date d'expiration ; `oublier()` l'efface à tout moment.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct Souvenir {
-    /// Date d'expiration (secondes depuis l'époque).
-    pub expire: u64,
-    /// Mot de passe obscurci (base64).
-    pub mdp: String,
-}
-
-/// Fichier de mémorisation (profil utilisateur).
-fn chemin_souvenir() -> PathBuf {
-    AppOptions::config_dir().join("souvenir.json")
-}
-
 /// Fichier de déverrouillage biométrique (empreinte / Hello).
 fn chemin_bio() -> PathBuf {
     AppOptions::config_dir().join("bio.json")
 }
 
-/// Obscurcit un secret (pas un chiffrement — contre la lecture accidentelle).
-fn obscurcir(secret: &str) -> String {
-    use std::fmt::Write;
-    let mut sortie = String::with_capacity(secret.len() * 2);
-    for (i, octet) in secret.as_bytes().iter().enumerate() {
-        let _ = write!(sortie, "{:02x}", octet ^ [0x5A, 0x3C, 0xA7, 0x11][i % 4]);
-    }
-    sortie
-}
-
-/// Restitue un secret obscurci.
-fn eclaircir(obscurci: &str) -> String {
-    let octets: Vec<u8> = (0..obscurci.len())
-        .step_by(2)
-        .filter_map(|i| u8::from_str_radix(&obscurci[i..i + 2], 16).ok())
-        .collect();
-    let clair = octets
-        .iter()
-        .enumerate()
-        .map(|(i, o)| o ^ [0x5A, 0x3C, 0xA7, 0x11][i % 4])
-        .collect();
-    // Le secret est de l'UTF-8 : le relire octet par octet abîmait les accents.
-    String::from_utf8(clair).unwrap_or_default()
-}
-
 /// Écrit un fichier privé (lisible du seul utilisateur) sans jamais laisser de
 /// version tronquée : fichier temporaire voisin, puis renommage.
-fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> std::io::Result<()> {
+pub(crate) fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
 
     // Un lien symbolique est suivi, pas remplacé.
@@ -718,43 +935,9 @@ fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> std::io::Result<()> {
     resultat
 }
 
-/// Enregistre le mot de passe pour `DUREE_SOUVENIR_SECONDES` sur ce poste.
-pub fn memoriser_mot_de_passe(mot_de_passe: &str) {
-    let expire = SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-        + DUREE_SOUVENIR_SECONDES;
-    let souvenir = Souvenir {
-        expire,
-        mdp: obscurcir(mot_de_passe),
-    };
-    if let Ok(json) = serde_json::to_string(&souvenir) {
-        if let Some(parent) = chemin_souvenir().parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = ecrire_atomique(&chemin_souvenir(), json.as_bytes());
-    }
-}
-
-/// Renvoie le mot de passe mémorisé s'il est encore valide.
-pub fn souvenir_valide() -> Option<String> {
-    let contenu = std::fs::read_to_string(chemin_souvenir()).ok()?;
-    let souvenir: Souvenir = serde_json::from_str(&contenu).ok()?;
-    let maintenant = SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    if souvenir.expire > maintenant {
-        Some(eclaircir(&souvenir.mdp))
-    } else {
-        None
-    }
-}
-
 /// Efface toute mémorisation (mot de passe et déverrouillage biométrique).
 pub fn oublier_memoire() {
-    let _ = std::fs::remove_file(chemin_souvenir());
+    Memoire::du_poste().oublier();
     let _ = std::fs::remove_file(chemin_bio());
 }
 
@@ -837,6 +1020,10 @@ pub struct Etat {
     pub version: String,
     /// Jeton d'accès de l'instance.
     pub jeton: String,
+    /// Fenêtres de fichiers et transferts.
+    pub fichiers: crate::fichiers::Gestionnaire,
+    /// Voir [`Modele::drapeau`].
+    pub drapeau: Arc<AtomicBool>,
 }
 
 /// Modèle isolé (jamais écrit sur disque par ces tests).
@@ -858,6 +1045,9 @@ pub(crate) fn modele_de_test() -> Modele {
             ..AppOptions::default()
         },
         secrets: Default::default(),
+        format_ancien: false,
+        drapeau: Default::default(),
+        rapides: Default::default(),
     }
 }
 
@@ -866,6 +1056,41 @@ mod tests {
     use super::*;
 
     use super::modele_de_test as modele_test;
+
+    /// Après la création puis le verrouillage, l'écran doit proposer
+    /// « Déverrouiller » et non « Créer le coffre ».
+    #[test]
+    fn un_coffre_cree_n_est_plus_une_premiere_fois() {
+        let mut modele = modele_test();
+        let dossier = std::env::temp_dir().join(format!("moskito-creation-{}", std::process::id()));
+        modele.chemin_fichier = dossier.join(NOM_FICHIER);
+        modele.verrouille = true;
+        modele.deverrouiller("D3mo-P@ss").expect("création");
+        modele.verrouiller_coffre().expect("verrouillage");
+        assert!(!modele.premiere_fois);
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn le_jeton_de_synchro_n_est_ecrit_que_chiffre() {
+        let mut modele = modele_test();
+        let dossier = std::env::temp_dir().join(format!("moskito-jeton-{}", std::process::id()));
+        modele.chemin_fichier = dossier.join(NOM_FICHIER);
+        modele.options.sync_token = "jeton-demo".to_string();
+        modele.enregistrer().expect("coffre");
+        modele.proteger_jeton();
+        let fichier = dossier.join("options.json");
+        modele.options.save_to(&fichier).expect("options");
+        assert!(!std::fs::read_to_string(&fichier).unwrap().contains("jeton-demo"));
+
+        // Verrouillé : le jeton quitte la mémoire ; rouvert : il revient.
+        modele.verrouiller_coffre().expect("verrouillage");
+        assert!(modele.options.sync_token.is_empty());
+        modele.options = AppOptions { backup_on_save: false, ..AppOptions::load_from(&fichier) };
+        modele.deverrouiller("D3mo-P@ss").expect("ouverture");
+        assert_eq!(modele.options.sync_token, "jeton-demo");
+        let _ = std::fs::remove_dir_all(dossier);
+    }
 
     #[test]
     fn ouvrir_contenu_remplace_la_configuration() {
@@ -1083,12 +1308,6 @@ SSH2,Demo SSH,,demo.example,22\n";
 
     /// Régression : un mot de passe mémorisé contenant des accents était relu
     /// abîmé, et le coffre ne s'ouvrait plus tout seul.
-    #[test]
-    fn mot_de_passe_memorise_avec_accents() {
-        for secret in ["été-Noël-€", "D3mo-P@ss", ""] {
-            assert_eq!(eclaircir(&obscurcir(secret)), secret);
-        }
-    }
 
     #[test]
     fn ecriture_atomique_remplace_et_reste_privee() {
@@ -1105,5 +1324,93 @@ SSH2,Demo SSH,,demo.example,22\n";
             assert_eq!(std::fs::metadata(&chemin).unwrap().permissions().mode() & 0o777, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dossier);
+    }
+
+    fn dossier_de_test(nom: &str) -> PathBuf {
+        let dossier = std::env::temp_dir().join(format!("moskito-{nom}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dossier);
+        std::fs::create_dir_all(&dossier).unwrap();
+        dossier
+    }
+
+    fn ancien_coffre(dossier: &Path) -> Modele {
+        let chemin = dossier.join(NOM_FICHIER);
+        let contenu = Coffre::nouveau().chiffrer_ancien("D3mo-P@ss").unwrap();
+        std::fs::write(&chemin, contenu).unwrap();
+        let mut modele = modele_test();
+        modele.chemin_fichier = chemin;
+        modele.verrouille = true;
+        modele
+    }
+
+    fn lu(modele: &Modele) -> String {
+        std::fs::read_to_string(&modele.chemin_fichier).unwrap()
+    }
+
+    #[test]
+    fn un_ancien_coffre_local_est_converti_apres_copie() {
+        let dossier = dossier_de_test("conversion");
+        let mut modele = ancien_coffre(&dossier);
+        let avant = lu(&modele);
+        modele.deverrouiller("D3mo-P@ss").unwrap();
+        assert!(!est_ancien(&lu(&modele)) && !modele.format_ancien);
+        let copie = std::fs::read_dir(&dossier)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().contains("avant-1.5.3"))
+            .expect("copie de l'ancien coffre");
+        assert_eq!(std::fs::read_to_string(copie.path()).unwrap(), avant);
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn un_ancien_coffre_partage_attend_la_demande() {
+        let dossier = dossier_de_test("partage");
+        let mut modele = ancien_coffre(&dossier);
+        modele.options.sync_mode = SyncModeOption::Folder;
+        modele.options.sync_folder = dossier.to_string_lossy().into_owned();
+        modele.deverrouiller("D3mo-P@ss").unwrap();
+        modele.modifie = true;
+        modele.enregistrer().unwrap();
+        assert!(est_ancien(&lu(&modele)) && modele.format_ancien, "les autres postes le lisent encore");
+        modele.renforcer().unwrap();
+        assert!(!est_ancien(&lu(&modele)) && !modele.format_ancien);
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn le_mot_de_passe_du_coffre_se_change() {
+        let dossier = dossier_de_test("changement");
+        let mut modele = modele_test();
+        modele.chemin_fichier = dossier.join(NOM_FICHIER);
+        modele.enregistrer().unwrap();
+        assert!(modele.changer_mot_de_passe("faux", "Nouveau-D3mo").is_err());
+        assert!(modele.changer_mot_de_passe("D3mo-P@ss", "court").is_err());
+        modele.changer_mot_de_passe("D3mo-P@ss", "Nouveau-D3mo").unwrap();
+        assert!(Coffre::dechiffrer(&lu(&modele), "Nouveau-D3mo").is_ok());
+        assert!(Coffre::dechiffrer(&lu(&modele), "D3mo-P@ss").is_err());
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn une_connexion_rapide_n_entre_pas_dans_le_coffre() {
+        let mut modele = modele_test();
+        let mut noeud = NodeInfo::connexion("demo.example");
+        noeud.hostname = "demo.example".to_string();
+        noeud.username = "user-demo".to_string();
+        noeud.password = "D3mo-P@ss".to_string();
+        let id = modele.connexion_rapide(noeud).unwrap();
+        let connexion = modele.connexion_pour(&id).unwrap();
+        assert_eq!(connexion.identifiants.utilisateur, "user-demo");
+        assert!(modele.arbre.racine.children.is_empty() && !modele.modifie);
+        let mut sans_mdp = NodeInfo::connexion("demo.example");
+        sans_mdp.protocol = Protocol::SSH2;
+        sans_mdp.hostname = "demo.example".to_string();
+        let autre = modele.connexion_rapide(sans_mdp).unwrap();
+        assert_eq!(modele.reglages(&autre).get("Ssh.Agent").map(String::as_str), Some("true"));
+        modele.chemin_fichier = dossier_de_test("rapide").join(NOM_FICHIER);
+        modele.verrouiller_coffre().unwrap();
+        assert!(modele.connexion_pour(&id).is_err());
+        assert!(modele.drapeau.load(Ordering::Relaxed));
     }
 }

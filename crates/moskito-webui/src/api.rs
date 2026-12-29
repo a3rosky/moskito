@@ -1,9 +1,7 @@
 //! Handlers REST de l'API locale (contrat de `web/app.js`).
 
-use moskito_core::model::Protocol;
-use moskito_core::options::shorten_path;
-use moskito_net::sftp::Sftp;
 use std::sync::Arc;
+use moskito_core::model::{NodeInfo, Protocol};
 
 use axum::extract::{Path, State};
 use axum::Json;
@@ -38,13 +36,22 @@ pub async fn etat(State(etat): State<Arc<Etat>>) -> Json<EtatJson> {
     Json(EtatJson {
         version: etat.version.clone(),
         chemin_config: modele.chemin_affiche(),
-        arbre: NoeudJson::de_noeud(&modele.arbre.racine),
-        options: serde_json::to_value(&modele.options).unwrap_or_default(),
+        arbre: modele.arbre_json(),
+        options: {
+            // Le jeton de synchro ne part pas vers la page.
+            let mut options = serde_json::to_value(&modele.options).unwrap_or_default();
+            if let Some(champs) = options.as_object_mut() {
+                champs.remove("SyncToken");
+                champs.remove("SyncTokenChiffre");
+            }
+            options
+        },
         modifie: modele.modifie,
         verrouille: modele.verrouille,
         premiere_fois: modele.premiere_fois,
         mode_stockage: mode_stockage.to_string(),
-        memorise: crate::modele::souvenir_valide().is_some(),
+        memorise: crate::memoire::Memoire::du_poste().active(),
+        coffre_ancien: !modele.verrouille && modele.format_ancien,
         bio: crate::modele::bio_chargee().map(|b| {
             serde_json::json!({ "actif": true, "cred_id": b.cred_id, "iv": b.iv, "blob": b.blob })
         }),
@@ -68,20 +75,67 @@ pub async fn verrouiller(
     Json(demande): Json<DemandeDeverrouillage>,
 ) -> Json<ReponseOk> {
     let mut modele = etat.modele.lock().expect("modèle");
-    match modele.deverrouiller(&demande.mot_de_passe) {
+    match crate::sans_bloquer(|| modele.deverrouiller(&demande.mot_de_passe)) {
         Ok(_) => {
+            let mut message = modele.message.clone();
             if demande.memoriser {
-                crate::modele::memoriser_mot_de_passe(&demande.mot_de_passe);
+                if let Err(e) = crate::memoire::Memoire::du_poste().memoriser(&demande.mot_de_passe) {
+                    tracing::warn!("mémorisation impossible : {e}");
+                    message = "Coffre ouvert. Mot de passe non mémorisé : le trousseau du système est indisponible.".to_string();
+                }
             }
-            let message = modele.message.clone();
             let options = modele.options.clone();
             let mot_de_passe = modele.mot_de_passe.clone();
+            let coffre_vide = modele.est_vide();
             drop(modele);
             // La synchro « Serveur Moskito » utilise le mot de passe du coffre.
-            etat.sync.demarrer(&options, &mot_de_passe);
+            etat.sync.demarrer(&options, &mot_de_passe, coffre_vide);
             Json(ReponseOk { ok: true, message: Some(message), action: None })
         }
         Err(message) => Json(ReponseOk { ok: false, message: Some(message), action: None }),
+    }
+}
+
+/// Corps de `POST /api/coffre/mot-de-passe`.
+#[derive(Deserialize)]
+pub struct DemandeMotDePasse {
+    pub ancien: String,
+    pub nouveau: String,
+}
+
+/// `POST /api/coffre/mot-de-passe` — change le mot de passe du coffre.
+pub async fn coffre_mot_de_passe(
+    State(etat): State<Arc<Etat>>,
+    Json(demande): Json<DemandeMotDePasse>,
+) -> Json<ReponseOk> {
+    let mut modele = etat.modele.lock().expect("modèle");
+    if let Err(message) = modele.changer_mot_de_passe(&demande.ancien, &demande.nouveau) {
+        return erreur(message);
+    }
+    // Mémorisation et empreinte gardaient l'ancien.
+    crate::modele::oublier_memoire();
+    let options = modele.options.clone();
+    let partage = modele.coffre_partage();
+    let coffre_vide = modele.est_vide();
+    drop(modele);
+    etat.sync.demarrer(&options, &demande.nouveau, coffre_vide);
+    let mut message = "Mot de passe du coffre changé. Il sera demandé à la prochaine ouverture.".to_string();
+    if partage {
+        message.push_str(" Les autres postes synchronisés devront saisir le nouveau.");
+    }
+    Json(ReponseOk { ok: true, message: Some(message), action: None })
+}
+
+/// `POST /api/coffre/renforcer` — passe un coffre partagé au nouveau chiffrement.
+pub async fn coffre_renforcer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
+    let mut modele = etat.modele.lock().expect("modèle");
+    match modele.renforcer() {
+        Ok(()) => Json(ReponseOk {
+            ok: true,
+            message: Some("Coffre renforcé. Une copie de l'ancien est gardée à côté.".to_string()),
+            action: None,
+        }),
+        Err(message) => erreur(message),
     }
 }
 
@@ -117,6 +171,15 @@ pub struct MajNoeud {
     /// Paramètres étendus (propriétés avancées) — remplace la map.
     #[serde(default)]
     pub params: Option<std::collections::BTreeMap<String, String>>,
+    /// Identifiant du coffre à utiliser ; vide : saisie manuelle.
+    #[serde(default)]
+    pub identifiant: Option<String>,
+    /// Identifiant partagé modifié : « toutes » les connexions ou « cette » seule.
+    #[serde(default)]
+    pub portee: Option<String>,
+    /// Bouton « Héritage » : reprendre ou non les identifiants du dossier.
+    #[serde(default)]
+    pub herite: Option<bool>,
 }
 
 /// `PUT /api/noeud` — applique les propriétés d'un nœud.
@@ -134,6 +197,44 @@ pub async fn maj_noeud(
             modele.secrets.insert(maj.id.clone(), secret.clone());
         }
     }
+    if modele.rapides.contains_key(&maj.id) {
+        // Connexion rapide : seules la clé ou l'empreinte acceptées s'ajoutent.
+        let noeud = modele.rapides.get_mut(&maj.id).expect("présente");
+        if let Some(params) = maj.params {
+            noeud.extra = params.into_iter().collect();
+        }
+        return ok();
+    }
+    if let Some(actif) = maj.herite {
+        if let Err(message) = modele.heriter(&maj.id, actif) {
+            return erreur(message);
+        }
+    }
+    let herite = maj.herite == Some(true);
+    // Un identifiant qui vient d'être choisi remplace les champs saisis.
+    let pose = match maj.identifiant.as_deref() {
+        Some(nom) => match modele.choisir_identifiant(&maj.id, nom) {
+            Ok(pose) => pose,
+            Err(message) => return erreur(message),
+        },
+        None => false,
+    } || herite;
+    if !pose {
+        let question = modele.avant_modification(
+            &maj.id,
+            maj.utilisateur.as_deref(),
+            maj.domaine.as_deref(),
+            maj.mot_de_passe.as_deref().filter(|_| memoriser),
+            maj.portee.as_deref(),
+        );
+        if let Err(autres) = question {
+            return Json(ReponseOk {
+                ok: false,
+                message: Some(autres.to_string()),
+                action: Some("portee".to_string()),
+            });
+        }
+    }
     let Some(noeud) = modele.noeud_mut(&maj.id) else {
         return erreur(format!("Nœud introuvable : {}", maj.id));
     };
@@ -146,13 +247,13 @@ pub async fn maj_noeud(
     if let Some(port) = maj.port {
         noeud.port = port;
     }
-    if let Some(utilisateur) = maj.utilisateur {
+    if let Some(utilisateur) = maj.utilisateur.filter(|_| !pose) {
         noeud.username = utilisateur;
     }
-    if let Some(domaine) = maj.domaine {
+    if let Some(domaine) = maj.domaine.filter(|_| !pose) {
         noeud.domain = domaine;
     }
-    if let Some(mot_de_passe) = maj.mot_de_passe {
+    if let Some(mot_de_passe) = maj.mot_de_passe.filter(|_| !pose) {
         // Un nouveau secret en clair remplace la référence de coffre.
         if !mot_de_passe.is_empty() && memoriser {
             noeud.password = mot_de_passe;
@@ -172,6 +273,7 @@ pub async fn maj_noeud(
     if let Some(params) = maj.params {
         modele.appliquer_reglages(&maj.id, params);
     }
+    modele.ranger_identifiants();
     modele.modifie = true;
     ok()
 }
@@ -663,7 +765,13 @@ pub async fn maj_options(
     let emplacement_change = modele.options.sync_mode != options.sync_mode
         || modele.options.sync_folder != options.sync_folder
         || modele.options.vault_path != options.vault_path;
+    let mut options = options;
+    if options.sync_token.is_empty() {
+        options.sync_token = modele.options.sync_token.clone();
+    }
+    options.sync_token_chiffre = modele.options.sync_token_chiffre.clone();
     modele.options = options;
+    modele.proteger_jeton();
     modele.options.save();
     crate::journal::regler(&modele.options);
     // Le coffre suit le stockage choisi : en mode « Dossier partagé » il est
@@ -689,9 +797,10 @@ pub async fn maj_options(
     }
     let options = modele.options.clone();
     let mot_de_passe = modele.mot_de_passe.clone();
+    let coffre_vide = modele.est_vide();
     drop(modele);
     if synchro_changee {
-        etat.sync.demarrer(&options, &mot_de_passe);
+        etat.sync.demarrer(&options, &mot_de_passe, coffre_vide);
     }
     ok()
 }
@@ -740,6 +849,17 @@ pub async fn sync_importer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
     Json(ReponseOk {
         ok: true,
         message: Some("Import lancé — rechargez le coffre pour l'appliquer".to_string()),
+        action: None,
+    })
+}
+
+/// `POST /api/sync/imposer` — renvoie la version de ce poste vers un serveur
+/// revenu en arrière (le contenu distant est d'abord copié ici).
+pub async fn sync_imposer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
+    etat.sync.imposer();
+    Json(ReponseOk {
+        ok: true,
+        message: Some("Envoi de la version de ce poste lancé".to_string()),
         action: None,
     })
 }
@@ -809,137 +929,69 @@ pub async fn sessions_ouvrir(
     }
 }
 
-/// Demande du navigateur de fichiers.
-#[derive(Debug, serde::Deserialize)]
-pub struct DemandeSftp {
-    pub id_noeud: String,
-    /// « lister », « creer » ou « telecharger ».
+/// `GET /api/verrou` — la page sait ainsi quand le coffre s'est fermé ailleurs.
+pub async fn verrou(State(etat): State<Arc<Etat>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "ok": true,
+        "verrouille": etat.drapeau.load(std::sync::atomic::Ordering::Relaxed),
+    }))
+}
+
+/// Connexion à ouvrir sans l'enregistrer.
+#[derive(Debug, Deserialize)]
+pub struct DemandeRapide {
+    pub protocole: String,
+    pub hote: String,
     #[serde(default)]
-    pub action: String,
-    /// Vide à l'ouverture : le répertoire par défaut de la connexion.
+    pub port: u16,
     #[serde(default)]
-    pub chemin: String,
+    pub utilisateur: String,
+    #[serde(default)]
+    pub domaine: String,
+    #[serde(default)]
+    pub mot_de_passe: String,
+    /// Identifiant du coffre : il fournit utilisateur, domaine et mot de passe.
+    #[serde(default)]
+    pub identifiant: String,
 }
 
-/// Ouvre la session SFTP d'une connexion SSH, tunnel compris.
-async fn ouvrir_sftp(
-    etat: &Etat,
-    id_noeud: &str,
-) -> Result<(Sftp, Option<moskito_net::tunnel::Tunnel>, std::collections::BTreeMap<String, String>), RefusSftp> {
-    let (mut config, cible, via, params) = {
-        let modele = etat.modele.lock().expect("modèle");
-        if modele.verrouille {
-            return Err("Le coffre est verrouillé".to_string().into());
-        }
-        let connexion = modele.connexion_pour(id_noeud)?;
-        if !matches!(connexion.protocole, Protocol::SSH1 | Protocol::SSH2) {
-            return Err("Le transfert de fichiers passe par une connexion SSH".to_string().into());
-        }
-        let params = crate::sessions::avec_defauts(modele.reglages(id_noeud), &modele.options);
-        if params.get("Ssh.Sftp").is_some_and(|v| v == "false") {
-            return Err("Le SFTP est désactivé pour cette connexion".to_string().into());
-        }
-        let via = match params.get("Tunnel.Via").filter(|v| !v.trim().is_empty()) {
-            Some(nom) => Some(modele.tunnel_par_nom(nom, id_noeud)?),
-            None => None,
-        };
-        let (config, cible, via) = crate::sessions::config_ssh(&connexion, &params, via)?;
-        (config, cible, via, params)
-    };
-    let tunnel = match via {
-        Some(via) => {
-            let ouvert = moskito_net::tunnel::ouvrir(&via.config, &config.host, config.port)
-                .await
-                .map_err(|e| RefusSftp::depuis(e, &via.cible))?;
-            config.host = ouvert.adresse.ip().to_string();
-            config.port = ouvert.adresse.port();
-            Some(ouvert)
-        }
-        None => None,
-    };
-    let sftp = Sftp::ouvrir(&config).await.map_err(|e| RefusSftp::depuis(e, &cible))?;
-    Ok((sftp, tunnel, params))
-}
-
-/// Échec du SFTP, avec la question à poser s'il tient à une clé de serveur.
-struct RefusSftp {
-    message: String,
-    question: Option<serde_json::Value>,
-}
-
-impl RefusSftp {
-    fn depuis(echec: moskito_net::Echec, cible: &crate::cles::Cible) -> Self {
-        let question = match &echec {
-            moskito_net::Echec::Cle(refusee) => Some(cible.question(refusee)),
-            moskito_net::Echec::Autre(_) => None,
-        };
-        RefusSftp { message: echec.to_string(), question }
-    }
-}
-
-impl From<String> for RefusSftp {
-    fn from(message: String) -> Self {
-        RefusSftp { message, question: None }
-    }
-}
-
-async fn servir_sftp(etat: &Etat, demande: DemandeSftp) -> Result<serde_json::Value, RefusSftp> {
-    let (sftp, _tunnel, params) = ouvrir_sftp(etat, &demande.id_noeud).await?;
-    match demande.action.as_str() {
-        "creer" => sftp.creer_dossier(&demande.chemin).await?,
-        "telecharger" => {
-            let contenu = sftp.lire(&demande.chemin).await?;
-            let chemin = crate::telechargements::enregistrer(&demande.chemin, &contenu)?;
-            return Ok(serde_json::json!({ "ok": true, "enregistre": shorten_path(&chemin.to_string_lossy()) }));
-        }
-        _ => {}
-    }
-    // Dossier à afficher : celui demandé, sinon le répertoire par défaut.
-    let dossier = match demande.action.as_str() {
-        "creer" => demande.chemin.rsplit_once('/').map_or("/", |(d, _)| if d.is_empty() { "/" } else { d }).to_string(),
-        _ if demande.chemin.is_empty() => {
-            let defaut = params.get("Ssh.SftpDossier").map(String::as_str).unwrap_or("~/");
-            let creer = params.get("Ssh.SftpCreer").is_some_and(|v| v == "true");
-            sftp.dossier(defaut, creer).await?
-        }
-        _ => demande.chemin.clone(),
-    };
-    let entrees: Vec<serde_json::Value> = sftp
-        .lister(&dossier)
-        .await?
-        .into_iter()
-        .map(|e| serde_json::json!({ "nom": e.nom, "dossier": e.dossier, "taille": e.taille }))
-        .collect();
-    Ok(serde_json::json!({ "ok": true, "chemin": dossier, "entrees": entrees }))
-}
-
-/// `POST /api/sftp` — parcourir et télécharger.
-pub async fn sftp(
+/// `POST /api/sessions/rapide` — prépare une connexion rapide ; la page ouvre
+/// ensuite la session comme pour une connexion enregistrée.
+pub async fn sessions_rapide(
     State(etat): State<Arc<Etat>>,
-    Json(demande): Json<DemandeSftp>,
+    Json(d): Json<DemandeRapide>,
 ) -> Json<serde_json::Value> {
-    Json(match servir_sftp(&etat, demande).await {
-        Ok(reponse) => reponse,
-        Err(refus) => serde_json::json!({
-            "ok": false, "message": refus.message, "cle_ssh": refus.question,
-        }),
-    })
-}
-
-/// `POST /api/sftp/envoyer?id_noeud=…&chemin=…` — le corps est le fichier.
-pub async fn sftp_envoyer(
-    State(etat): State<Arc<Etat>>,
-    axum::extract::Query(demande): axum::extract::Query<DemandeSftp>,
-    contenu: axum::body::Bytes,
-) -> Json<ReponseOk> {
-    let envoi = async {
-        let (sftp, _tunnel, _) =
-            ouvrir_sftp(&etat, &demande.id_noeud).await.map_err(|r| r.message)?;
-        sftp.ecrire(&demande.chemin, &contenu).await
+    let protocole = match d.protocole.to_ascii_lowercase().as_str() {
+        "ssh" => Protocol::SSH2,
+        "telnet" => Protocol::Telnet,
+        "rdp" => Protocol::RDP,
+        _ => return Json(serde_json::json!({ "ok": false, "message": "Protocole inconnu" })),
     };
-    match envoi.await {
-        Ok(()) => ok(),
-        Err(message) => erreur(message),
+    let mut noeud = NodeInfo::connexion(d.hote.trim());
+    noeud.protocol = protocole;
+    noeud.hostname = d.hote.trim().to_string();
+    noeud.port = if d.port > 0 { i32::from(d.port) } else { i32::from(protocole.default_port()) };
+    noeud.username = d.utilisateur;
+    noeud.domain = d.domaine;
+    noeud.password = d.mot_de_passe;
+    let mut modele = etat.modele.lock().expect("modèle");
+    if !d.identifiant.is_empty() {
+        let Some(item) = modele.identifiants.iter().find(|i| i.nom.eq_ignore_ascii_case(&d.identifiant))
+        else {
+            return Json(serde_json::json!({ "ok": false, "message": "Identifiant introuvable" }));
+        };
+        noeud.username = item.utilisateur.clone();
+        noeud.domain = item.domaine.clone();
+        noeud.password = item.mot_de_passe.clone();
+    }
+    match modele.connexion_rapide(noeud) {
+        Ok(id) => {
+            let mut json = serde_json::to_value(NoeudJson::de_noeud(&modele.rapides[&id])).unwrap_or_default();
+            // Le mot de passe ne repart pas vers la page.
+            json["mot_de_passe"] = serde_json::json!("");
+            Json(serde_json::json!({ "ok": true, "noeud": json }))
+        }
+        Err(message) => Json(serde_json::json!({ "ok": false, "message": message })),
     }
 }
 
@@ -959,4 +1011,58 @@ pub async fn fermer() -> Json<ReponseOk> {
         std::process::exit(0);
     });
     Json(ReponseOk { ok: true, message: Some("Fermeture".to_string()), action: None })
+}
+
+/// `GET /api/identifiants` — identifiants du coffre, sans les mots de passe.
+pub async fn identifiants(State(etat): State<Arc<Etat>>) -> Json<serde_json::Value> {
+    let modele = etat.modele.lock().expect("modèle");
+    Json(serde_json::json!({ "identifiants": modele.fiches_identifiants() }))
+}
+
+/// Applique une modification des identifiants puis la pousse à la synchro.
+fn changer_identifiants(
+    etat: &Etat,
+    action: impl FnOnce(&mut crate::modele::Modele) -> Result<(), String>,
+) -> Json<ReponseOk> {
+    let mut modele = etat.modele.lock().expect("modèle");
+    if let Err(message) = action(&mut modele) {
+        return erreur(message);
+    }
+    drop(modele);
+    etat.sync.pousser();
+    ok()
+}
+
+/// `POST /api/identifiants` — crée ou modifie un identifiant.
+pub async fn identifiant_enregistrer(
+    State(etat): State<Arc<Etat>>,
+    Json(saisie): Json<crate::identifiants::SaisieIdentifiant>,
+) -> Json<ReponseOk> {
+    changer_identifiants(&etat, |m| m.enregistrer_identifiant(saisie))
+}
+
+/// Désigne un identifiant par son nom.
+#[derive(Deserialize)]
+pub struct NomIdentifiant {
+    pub nom: String,
+}
+
+/// `POST /api/identifiants/supprimer`.
+pub async fn identifiant_supprimer(
+    State(etat): State<Arc<Etat>>,
+    Json(d): Json<NomIdentifiant>,
+) -> Json<ReponseOk> {
+    changer_identifiants(&etat, |m| m.supprimer_identifiant(&d.nom))
+}
+
+/// `POST /api/identifiants/secret` — le mot de passe, à la demande seulement.
+pub async fn identifiant_secret(
+    State(etat): State<Arc<Etat>>,
+    Json(d): Json<NomIdentifiant>,
+) -> Json<serde_json::Value> {
+    let modele = etat.modele.lock().expect("modèle");
+    match modele.secret_identifiant(&d.nom) {
+        Some(secret) => Json(serde_json::json!({ "ok": true, "mot_de_passe": secret })),
+        None => Json(serde_json::json!({ "ok": false, "message": "Identifiant introuvable" })),
+    }
 }

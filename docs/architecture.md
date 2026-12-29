@@ -37,6 +37,10 @@ lanceurs d'outils) n'est plus appelé par l'application.
 - `serveur` (routes), `api` (handlers), `modele` (coffre, options, enregistrement),
   `sessions`, `sync`, `dto`.
 - Toute modification est enregistrée automatiquement (passage toutes les 2 s).
+- `fichiers` : gestionnaire SFTP (les transferts vont de disque à disque, la page
+  n'affiche que l'avancement).
+- La page : `app.js`, `fichiers.js` (fichiers et éditeur), `outils.js` (verrou,
+  palette, vue partagée), en scripts simples partageant la portée globale.
 
 ## Sessions
 
@@ -52,7 +56,8 @@ ne s'ouvrent pas.
 
 - `model` : arbre, héritage dossier → connexion, protocoles ; `arbre` : mutations.
 - `confcons` : lecture v2.5 → v2.9 (clair ou chiffré), écriture v2.9.
-- `coffre` : **fichier unique `moskito.dat`** (AES-256-GCM + PBKDF2) contenant la
+- `coffre` : **fichier unique `moskito.dat`** (AES-256-GCM, clé Argon2id ; les coffres
+  antérieurs à la 1.5.3, en PBKDF2, restent lisibles) contenant la
   configuration au format confCons et les identifiants. Écriture atomique ; si le
   fichier a changé sur disque entre-temps, sa version est d'abord copiée en
   `moskito.dat.conflict-<date>`.
@@ -62,7 +67,8 @@ ne s'ouvrent pas.
 - `options` : `options.json`, propre à chaque machine.
 
 Le mot de passe du coffre est demandé à l'ouverture. La mémorisation facultative
-(30 jours) ne fait que l'obscurcir sur le disque.
+(30 jours) le confie au trousseau du système ; `souvenir.json` ne porte que la date
+d'expiration.
 
 ## Synchro
 

@@ -38,6 +38,9 @@
         <div class="item" data-act="Se connecter"><span>▶ Se connecter</span><span class="k">Entrée</span></div>
         <div class="item" data-act="Déconnecter"><span>⏹ Déconnecter</span></div>
         <div class="item" data-act="Fichiers (SFTP)"><span>📁 Fichiers (SFTP)…</span></div>
+        <div class="item" data-act="Connexion rapide…"><span>⚡ Connexion rapide…</span></div>
+        <div class="item" data-act="Identifiants du coffre…"><span>🔑 Identifiants du coffre…</span></div>
+        <div class="item" data-act="Verrouiller le coffre"><span>🔒 Verrouiller le coffre</span></div>
         <div class="sep"></div>
         <div class="item" data-act="Plein écran"><span>⛶ Plein écran</span><span class="k">F11</span></div>
         <div class="item" data-act="Copier"><span>Copier la sélection</span><span class="k">Ctrl+Maj+C</span></div>
@@ -54,6 +57,13 @@
         <div class="item" data-act="Renommer"><span>Renommer</span><span class="k">F2</span></div>
       </div>
       <div class="dropdown" id="dd-affichage">
+        <div class="item" data-act="Rechercher…"><span>🔍 Rechercher…</span><span class="k">Ctrl+K · Ctrl+Maj+K</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Une seule session"><span>▢ Une seule session</span></div>
+        <div class="item" data-act="Deux côte à côte"><span>◫ Deux côte à côte</span></div>
+        <div class="item" data-act="Trois côte à côte"><span>⫼ Trois côte à côte</span></div>
+        <div class="item" data-act="Grille 2 × 2"><span>⊞ Grille 2 × 2</span></div>
+        <div class="sep"></div>
         <div class="item" data-act="Tout déplier"><span>Tout déplier</span></div>
         <div class="item" data-act="Tout replier"><span>Tout replier</span></div>
         <div class="sep"></div>
@@ -69,6 +79,8 @@
     </div>
     <div class="spacer"></div>
     <div class="topicons">
+      <button type="button" class="ic ic-sftp" data-act="Fichiers (SFTP)" title="Fichiers (SFTP) de la connexion SSH sélectionnée">📁 <span>SFTP</span></button>
+      <button type="button" class="ic ic-coffre" data-act="Identifiants du coffre…" title="Identifiants du coffre">🔑 <span>Coffre</span></button>
       <div class="ic" data-act="Paramètres" title="Paramètres">⚙</div>
       <div class="win-controls">
         <div class="ic wc" id="btn-min" title="Réduire">—</div>
@@ -84,7 +96,7 @@
     <!-- Colonne gauche -->
     <div class="col-left">
       <div class="panel" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column;">
-        <div class="panel-head"><span class="dot"></span>Connexions<div class="adv-btn" id="btn-add" title="Nouvelle connexion">＋</div></div>
+        <div class="panel-head"><span class="dot"></span>Connexions<div class="adv-btn" id="btn-add" title="Nouvelle connexion ou nouveau dossier">＋</div></div>
         <div class="zone-recherche">
           <input class="search" id="search" placeholder="🔍  Rechercher (nom, hôte, utilisateur)…">
           <div class="depot-racine" id="depot-racine">⤒ Déposer ici pour placer à la racine</div>
@@ -102,12 +114,14 @@
         <div class="field"><label>Hôte / IP</label><input id="f-host" value="127.0.0.1"></div>
         <div class="field"><label>Port TCP</label><input id="f-port" value="3389"></div>
         <div class="sect">Identifiants</div>
+        <div class="field" id="champ-herite"><label>Héritage</label><button type="button" class="bascule-herite" id="f-herite" aria-pressed="false"></button></div>
+        <div class="field"><label>Coffre</label><select id="f-ident" title="Identifiant enregistré dans le coffre"></select><button type="button" class="champ-btn" id="ident-gerer" title="Gérer les identifiants du coffre" aria-label="Gérer les identifiants du coffre">🔑</button></div>
         <div class="field"><label>Utilisateur</label><input id="f-user" value="user-demo"></div>
         <div class="field"><label>Mot de passe</label><input id="f-pass" type="password" value="motdepasse"></div>
         <div class="field"><label>Domaine</label><input id="f-domain" value=""></div>
         <div class="props-actions">
           <div class="btn primary" id="btn-save">Enregistrer</div>
-          <div class="btn ghost" id="btn-reset">Réinitialiser</div>
+          <div class="btn ghost" id="btn-reset">Annuler</div>
         </div>
       </div>
     </div>
@@ -156,6 +170,7 @@
     <div class="sp-actions">
       <div class="btn ghost" id="sync-pousser" title="Pousser la configuration">↑ Pousser</div>
       <div class="btn ghost" id="sync-importer" title="Importer l'état distant">↓ Importer</div>
+      <div class="btn ghost" id="sync-imposer" title="Remplacer la version du serveur par celle de ce poste (celle du serveur est d'abord copiée ici)" style="display:none">⇈ Renvoyer ma version</div>
     </div>
     <span id="sync-dernier">dernier passage : —</span>
   </div>
@@ -306,7 +321,22 @@
             <input class="inp2" value="" placeholder="Emplacement par défaut" data-opt="VaultPath">
           </div>
           <div class="srow">
-            <div class="lbl"><b>Chiffrement</b><span>AES-256-GCM, clé dérivée du mot de passe (PBKDF2).</span></div>
+            <div class="lbl"><b>Chiffrement</b><span>AES-256-GCM, clé dérivée du mot de passe par Argon2id.</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Protection</div>
+          <div class="srow">
+            <div class="lbl"><b>Mot de passe du coffre</b></div>
+            <div class="btn ghost" id="coffre-mdp">Changer…</div>
+          </div>
+          <div class="srow" id="coffre-renforcer-ligne" style="display:none">
+            <div class="lbl"><b>Ce coffre partagé utilise l'ancien chiffrement</b><span>À renforcer quand tous les postes qui le partagent sont à jour.</span></div>
+            <div class="btn primary" id="coffre-renforcer">Renforcer…</div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Verrouiller avec la session du poste</b><span>Les sessions distantes restent ouvertes.</span></div>
+            <div class="sw on" data-sw data-opt="LockWithSession"></div>
           </div>
         </div>
         <div class="card">
@@ -320,7 +350,7 @@
             <div class="sw on" data-sw data-opt="InheritFolderCredentials"></div>
           </div>
           <div class="srow">
-            <div class="lbl"><b>Verrouiller après</b></div>
+            <div class="lbl"><b>Verrouiller après</b><span>Les sessions distantes restent ouvertes.</span></div>
             <div class="sel" data-opt="VaultLockAfter" data-opts="Jamais|5 min d'inactivité|15 min d'inactivité|30 min d'inactivité">15 min d'inactivité<span class="car">▼</span></div>
           </div>
         </div>
@@ -529,7 +559,7 @@
     <div class="btn primary" id="verrou-bio" style="display:none; margin:2px 0 0; padding:11px 0; width:100%;">🔑 Empreinte / Windows Hello</div>
     <div class="verrou-err" id="verrou-err"></div>
     <div class="btn primary" id="verrou-ok" style="margin:2px 0 0; padding:11px 0; width:100%;">Déverrouiller</div>
-    <label class="verrou-souv"><input type="checkbox" id="verrou-souvenir" checked> Se souvenir du mot de passe sur ce poste (30 jours)</label>
+    <label class="verrou-souv"><input type="checkbox" id="verrou-souvenir" checked> Se souvenir du mot de passe sur ce poste (30 jours, dans le trousseau du système)</label>
     <label class="verrou-souv" id="verrou-bio-lbl" style="display:none;"><input type="checkbox" id="verrou-bio-activer"> Se souvenir avec l'empreinte / Windows Hello</label>
     <div class="verrou-note" id="verrou-note"></div>
     <div class="verrou-oublier" id="verrou-oublier">Le mot de passe est mémorisé sur ce poste — <a href="#" id="verrou-oublier-lien">l'oublier</a></div>
@@ -557,19 +587,72 @@
   </div>
 </div>
 
-<!-- Transfert de fichiers (SFTP) -->
-<div class="modal" id="sftp">
-  <div class="box sftp-boite">
-    <h3 id="sftp-titre">Fichiers</h3>
-    <p id="sftp-chemin"></p>
-    <div id="sftp-liste"></div>
-    <p id="sftp-etat"></p>
-    <div class="btns">
-      <div class="btn ghost" id="sftp-parent">Dossier parent</div>
-      <div class="btn ghost" id="sftp-dossier">Nouveau dossier</div>
-      <div class="btn ghost" id="sftp-envoyer">Envoyer un fichier…</div>
-      <div class="btn primary" id="sftp-fermer">Fermer</div>
+<!-- Fichiers (SFTP) : ce poste et le serveur -->
+<div class="fichiers" id="fichiers">
+  <div class="fic-barre">
+    <h3 id="fic-titre">Fichiers</h3>
+    <div class="btn primary" id="fic-fermer">Fermer</div>
+  </div>
+  <div class="fic-volets">
+    <section class="fic-volet" id="fic-local">
+      <div class="fic-tete"><b>Ce poste</b><input class="inp2 fic-chemin" spellcheck="false" aria-label="Chemin, ce poste"></div>
+      <div class="fic-outils"><div class="btn ghost" data-fic="parent">↑ Parent</div><div class="btn ghost" data-fic="actualiser">⟳ Actualiser</div><div class="btn ghost" data-fic="dossier">+ Dossier</div><div class="btn ghost" data-fic="fichier">+ Fichier</div><div class="btn ghost" data-fic="modifier">Ouvrir</div><div class="btn ghost" data-fic="renommer">Renommer</div><div class="btn ghost" data-fic="supprimer">Supprimer</div></div>
+      <div class="fic-cols"><span class="fic-nom">Nom</span><span class="fic-taille">Taille</span><span class="fic-date">Modifié</span><span class="fic-droits">Droits</span></div>
+      <div class="fic-liste"></div>
+    </section>
+    <div class="fic-milieu">
+      <div class="btn primary" id="fic-vers-distant" title="Copier la sélection vers le serveur">Envoyer →</div>
+      <div class="btn primary" id="fic-vers-local" title="Copier la sélection vers ce poste">← Récupérer</div>
     </div>
+    <section class="fic-volet" id="fic-distant">
+      <div class="fic-tete"><b>Serveur</b><input class="inp2 fic-chemin" spellcheck="false" aria-label="Chemin, serveur"></div>
+      <div class="fic-outils"><div class="btn ghost" data-fic="parent">↑ Parent</div><div class="btn ghost" data-fic="actualiser">⟳ Actualiser</div><div class="btn ghost" data-fic="dossier">+ Dossier</div><div class="btn ghost" data-fic="fichier">+ Fichier</div><div class="btn ghost" data-fic="modifier">Ouvrir</div><div class="btn ghost" data-fic="renommer">Renommer</div><div class="btn ghost" data-fic="supprimer">Supprimer</div><div class="btn ghost" data-fic="droits">Droits</div></div>
+      <div class="fic-cols"><span class="fic-nom">Nom</span><span class="fic-taille">Taille</span><span class="fic-date">Modifié</span><span class="fic-droits">Droits</span></div>
+      <div class="fic-liste"></div>
+    </section>
+  </div>
+  <div class="fic-pied">
+    <span id="fic-etat"></span>
+    <div class="btn ghost" id="fic-arreter" style="display:none">Arrêter</div>
+  </div>
+</div>
+
+<div class="fichiers editeur" id="editeur">
+  <div class="fic-barre">
+    <h3 id="edi-titre">Fichier</h3>
+    <span id="edi-infos"></span>
+    <select class="inp2" id="edi-encodage" title="Encodage du fichier"></select>
+    <div class="btn primary" id="edi-enregistrer">Enregistrer</div>
+    <div class="btn ghost" id="edi-fermer">Fermer</div>
+  </div>
+  <textarea id="edi-texte" spellcheck="false" wrap="off" aria-label="Contenu du fichier"></textarea>
+  <div id="edi-image"><img alt="Aperçu de l'image"></div>
+</div>
+
+<!-- Identifiants du coffre -->
+<div class="idents" id="idents">
+  <div class="set-top">
+    <span>🔑</span>
+    <div class="ttl">Identifiants du coffre</div>
+    <div class="sub" id="idents-sub"></div>
+    <div class="set-close" id="idents-close">✕ Fermer  <span style="color:var(--text-3)">Échap</span></div>
+  </div>
+  <div class="idents-corps">
+    <aside class="idents-liste">
+      <input class="search" id="idents-recherche" placeholder="🔍  Rechercher…" aria-label="Rechercher un identifiant">
+      <div id="idents-cartes"></div>
+      <div class="btn primary" id="idents-nouveau">＋ Nouvel identifiant</div>
+    </aside>
+    <section id="idents-fiche"></section>
+  </div>
+</div>
+
+<!-- Palette : connexions, commandes, connexion rapide -->
+<div class="modal" id="palette">
+  <div class="box pal-boite">
+    <input class="inp2" id="pal-champ" spellcheck="false" autocomplete="off"
+           placeholder="Connexion, commande, ou ssh user-demo@demo.example" aria-label="Rechercher">
+    <div id="pal-liste"></div>
   </div>
 </div>
 
@@ -609,6 +692,9 @@
         </div>
 </template>
 
+  <script src="fichiers.js"></script>
+  <script src="outils.js"></script>
+  <script src="identifiants.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

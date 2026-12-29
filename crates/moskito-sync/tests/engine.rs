@@ -435,3 +435,99 @@ fn empreinte_locale_suivie_par_l_etat() {
 
     remove_dir(&dir);
 }
+
+// ----- Retours en arrière et copies -----
+
+/// Un serveur restauré (version plus petite) ne doit pas remplacer le local.
+#[test]
+fn une_version_distante_plus_ancienne_n_est_pas_appliquee() {
+    let dir = temp_dir("moskito-engine");
+    let file = dir.join("connections.xml");
+    let state = dir.join("sync-state.json");
+    std::fs::write(&file, "v1").unwrap();
+    let transport = FakeTransport::new("default");
+    let mut engine = new_engine(transport.clone(), &file, &state, true);
+    engine.sync_once().unwrap();
+    let (_, ancien) = transport.blob("connections").unwrap();
+    std::fs::write(&file, "v2").unwrap();
+    engine.sync_once().unwrap();
+
+    transport.set_blob("connections", 1, ancien);
+    let report = engine.sync_once().unwrap();
+
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "v2");
+    assert_eq!(report.status, SyncStatus::Error);
+    assert!(report.message.contains("plus ancienne"), "{}", report.message);
+}
+
+/// Un ancien contenu redonné sous un numéro plus grand est reconnu.
+#[test]
+fn un_ancien_contenu_rejoue_n_est_pas_applique() {
+    let dir = temp_dir("moskito-engine");
+    let file = dir.join("connections.xml");
+    let state = dir.join("sync-state.json");
+    std::fs::write(&file, "v1").unwrap();
+    let transport = FakeTransport::new("default");
+    let mut engine = new_engine(transport.clone(), &file, &state, true);
+    engine.sync_once().unwrap();
+    let (_, ancien) = transport.blob("connections").unwrap();
+    std::fs::write(&file, "v2").unwrap();
+    engine.sync_once().unwrap();
+
+    transport.set_blob("connections", 9, ancien);
+    let report = engine.sync_once().unwrap();
+
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "v2");
+    assert_eq!(report.status, SyncStatus::Error);
+    remove_dir(&dir);
+}
+
+/// Sortie d'un retour en arrière : renvoyer la version de ce poste.
+#[test]
+fn imposer_le_local_sort_du_retour_en_arriere_sans_rien_perdre() {
+    let dir = temp_dir("moskito-engine");
+    let file = dir.join("connections.xml");
+    let state = dir.join("sync-state.json");
+    std::fs::write(&file, "v2").unwrap();
+    let transport = FakeTransport::new("default");
+    let mut engine = new_engine(transport.clone(), &file, &state, true);
+    engine.sync_once().unwrap();
+    transport.set_blob("connections", 0, crypto::encrypt(b"restaure", SECRET).unwrap());
+
+    engine.imposer_local().unwrap();
+
+    let (_, pousse) = transport.blob("connections").unwrap();
+    assert_eq!(crypto::decrypt(&pousse, SECRET).unwrap(), b"v2");
+    assert_eq!(engine.sync_once().unwrap().status, SyncStatus::Idle);
+    let garde = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().contains(".distant-"));
+    assert!(garde);
+    remove_dir(&dir);
+}
+
+#[test]
+fn distant_prioritaire_un_coffre_neuf_n_ecrase_rien() {
+    let dir = temp_dir("moskito-engine");
+    let file = dir.join("connections.xml");
+    let state = dir.join("sync-state.json");
+    let folder = dir.join("partage");
+    let mut autre = moskito_sync::transport::FolderSyncTransport::new(&folder);
+    autre.put("connections", &crypto::encrypt(b"vrai coffre", SECRET).unwrap(), 0).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    std::fs::write(&file, "coffre neuf").unwrap();
+
+    let mut engine = SyncEngine::new(
+        SyncMode::Folder,
+        moskito_sync::transport::FolderSyncTransport::new(&folder),
+        SyncStateStore::new(&state, "folder:demo"),
+        SharedSecret::new(Some(SECRET)),
+    );
+    engine.add_blob(SyncBlobSpec::new("connections", &file));
+    engine.distant_prioritaire(true);
+    engine.sync_once().unwrap();
+
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "vrai coffre");
+    remove_dir(&dir);
+}

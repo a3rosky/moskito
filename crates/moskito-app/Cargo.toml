@@ -1,6 +1,6 @@
 [package]
 name = "moskito-app"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Application Moskito : binaire de l'interface web locale (1.2)"
 license = "GPL-2.0-or-later"
@@ -32,4 +32,8 @@ tray-icon = { version = "0.29", default-features = false, features = ["ksni"], o
 
 # Zone de travail Windows (plein écran sans couvrir la barre des tâches).
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop"] }
+
+# Verrouillage du coffre avec la session du bureau (signaux D-Bus).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"

@@ -1,6 +1,6 @@
 [package]
 name = "moskito-sync"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Moteur de synchronisation multi-machines offline-first (portage de src/Moskito/Sync + src/Moskito.SyncServer)"
 license = "GPL-2.0-or-later"
@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 # Enveloppe « MKSV1 » : AES-256-GCM, clé PBKDF2-SHA256 (100 000 itérations, sel aléatoire par blob)
 aes-gcm = "0.10"
+argon2 = "0.5"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = "0.10"
 rand = "0.8"

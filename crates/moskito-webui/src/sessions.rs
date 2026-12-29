@@ -71,6 +71,22 @@ pub enum ActionSession {
     Fermer,
 }
 
+impl ActionSession {
+    /// Vrai pour ce qui agit sur la machine distante (clavier, souris) :
+    /// refusé tant que le coffre est verrouillé.
+    pub fn est_une_saisie(&self) -> bool {
+        matches!(
+            self,
+            Self::Saisie(_)
+                | Self::Souris { .. }
+                | Self::Deplace { .. }
+                | Self::Molette { .. }
+                | Self::Touche { .. }
+                | Self::Unicode { .. }
+        )
+    }
+}
+
 /// Type de rendu d'une session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypeSession {
@@ -580,9 +596,10 @@ fn config_rdp(connexion: &ConnexionEffective, params: &Params) -> RdpConfig {
         },
         certificat: match reglage(params, "Rdp.Secu.Serveur").unwrap_or_default() {
             "Accepter et avertir" => Certificat::AccepterEtAvertir,
-            "Demander" => Certificat::Demander,
+            "Accepter sans vérifier" => Certificat::Accepter,
             "Refuser si non vérifiable" => Certificat::Refuser,
-            _ => Certificat::Accepter,
+            // Comme pour une clé SSH : accepté une fois, puis comparé.
+            _ => Certificat::Demander,
         },
         empreintes_acceptees: reglage(params, "Rdp.Secu.Empreinte")
             .map(|e| vec![e.to_string()])
@@ -1183,6 +1200,17 @@ mod tests {
 mod tests_reglages {
     use super::*;
     use crate::modele::Identifiants;
+
+    /// Régression : un certificat non vérifiable était accepté d'office, et le
+    /// mot de passe pouvait partir vers un intercepteur.
+    #[test]
+    fn un_certificat_inconnu_est_demande_par_defaut() {
+        let certificat = |p: Params| config_rdp(&connexion(), &p).certificat;
+        assert_eq!(certificat(Params::new()), Certificat::Demander);
+        let choix = |v: &str| Params::from([("Rdp.Secu.Serveur".to_string(), v.to_string())]);
+        assert_eq!(certificat(choix("Accepter sans vérifier")), Certificat::Accepter);
+        assert_eq!(certificat(choix("Refuser si non vérifiable")), Certificat::Refuser);
+    }
 
     fn connexion() -> ConnexionEffective {
         ConnexionEffective {

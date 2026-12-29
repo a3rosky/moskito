@@ -2,8 +2,10 @@
 
 Ce qui vient ensuite pour Moskito. L'ordre est indicatif et évolue avec les retours.
 
-La **1.5.2** (2026-12-29) vérifie la clé des serveurs SSH. La 1.5.1 corrigeait
-le terminal, les QR codes et l'icône sous Linux.
+La **1.5.3** ajoute le gestionnaire de fichiers SFTP, la palette, la connexion
+rapide, la vue partagée, la gestion des identifiants du coffre et un coffre plus
+résistant. La 1.5.2 vérifiait la clé
+des serveurs SSH.
 
 ## Prochaines versions
 

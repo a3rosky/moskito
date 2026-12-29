@@ -6,14 +6,15 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
-use axum::Router;
+use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::broadcast;
@@ -27,7 +28,10 @@ const INDEX_HTML: &str = include_str!("../web/index.html");
 /// Feuille de style.
 const APP_CSS: &str = include_str!("../web/app.css");
 /// Code de l'interface.
+const OUTILS_JS: &str = include_str!("../web/outils.js");
+const IDENTIFIANTS_JS: &str = include_str!("../web/identifiants.js");
 const APP_JS: &str = include_str!("../web/app.js");
+const FICHIERS_JS: &str = include_str!("../web/fichiers.js");
 
 /// Logo (servi une fois, au lieu de cinq copies en base64 dans la page).
 const LOGO_PNG: &[u8] = include_bytes!("../web/logo.png");
@@ -36,6 +40,8 @@ const LOGO_PNG: &[u8] = include_bytes!("../web/logo.png");
 pub struct Serveur {
     /// Adresse et port d'écoute.
     pub adresse: SocketAddr,
+    /// Nom sous lequel ouvrir l'interface.
+    pub hote: &'static str,
     /// Jeton d'accès de l'instance.
     pub jeton: String,
 }
@@ -64,6 +70,32 @@ async fn exiger_jeton(
     }
 }
 
+/// Ce qui reste permis coffre verrouillé : le déverrouiller, fermer
+/// l'application, lire l'état, et suivre ou arrêter ce qui tournait déjà.
+fn permis_verrouille(methode: &Method, chemin: &str) -> bool {
+    matches!(
+        chemin,
+        "/api/etat"
+            | "/api/verrou"
+            | "/api/verrouiller"
+            | "/api/coffre/fermer"
+            | "/api/oublier"
+            | "/api/fermer"
+            | "/api/apropos"
+            | "/api/sync/etat"
+    ) || chemin.starts_with("/ws/")
+        || (chemin.starts_with("/api/sessions/") && *methode == Method::DELETE)
+        || (chemin.starts_with("/api/sftp/") && (*methode == Method::DELETE || *methode == Method::GET))
+}
+
+/// Coffre verrouillé, le jeton ne suffit plus : seul le mot de passe rouvre.
+async fn exiger_coffre_ouvert(State(etat): State<Arc<Etat>>, requete: Request, suite: Next) -> Response {
+    if etat.drapeau.load(Ordering::Relaxed) && !permis_verrouille(requete.method(), requete.uri().path()) {
+        return Json(serde_json::json!({ "ok": false, "message": "Le coffre est verrouillé" })).into_response();
+    }
+    suite.run(requete).await
+}
+
 /// Construit le routeur de l'application.
 pub fn routeur(etat: Arc<Etat>) -> Router {
     Router::new()
@@ -84,11 +116,16 @@ pub fn routeur(etat: Arc<Etat>) -> Router {
         .route("/api/importer-confcons", post(api::importer_confcons))
         .route("/api/exporter", post(api::exporter))
         .route("/api/coffre/fermer", post(api::coffre_fermer))
+        .route("/api/coffre/mot-de-passe", post(api::coffre_mot_de_passe))
+        .route("/api/coffre/renforcer", post(api::coffre_renforcer))
+        .route("/api/verrou", get(api::verrou))
+        .route("/api/sessions/rapide", post(api::sessions_rapide))
         .route("/api/options", put(api::maj_options))
         .route("/api/options/reinitialiser", post(api::reinitialiser_options))
         .route("/api/sync/etat", get(api::sync_etat))
         .route("/api/sync/pousser", post(api::sync_pousser))
         .route("/api/sync/importer", post(api::sync_importer))
+        .route("/api/sync/imposer", post(api::sync_imposer))
         .route("/api/sync/vider-cache", post(api::sync_vider_cache))
         .route("/api/apropos", get(api::apropos))
         .route("/api/verrouiller", post(api::verrouiller))
@@ -97,26 +134,50 @@ pub fn routeur(etat: Arc<Etat>) -> Router {
         .route("/api/sessions", post(api::sessions_ouvrir))
         .route("/api/sessions/{id}", delete(api::sessions_fermer))
         .route("/api/fermer", post(api::fermer))
-        .route("/api/sftp", post(api::sftp))
+        .route("/api/sftp", post(crate::fichiers::distant))
+        .route("/api/sftp/ouvrir", post(crate::fichiers::ouvrir))
+        .route("/api/sftp/{id}", delete(crate::fichiers::fermer))
+        .route("/api/sftp/transfert", post(crate::fichiers::transferer))
+        .route(
+            "/api/sftp/transfert/{id}",
+            get(crate::fichiers::avancement).delete(crate::fichiers::arreter),
+        )
         .route(
             "/api/sftp/envoyer",
-            post(api::sftp_envoyer).layer(axum::extract::DefaultBodyLimit::max(
-                moskito_net::sftp::TAILLE_MAX as usize,
-            )),
+            post(crate::fichiers::deposer).layer(axum::extract::DefaultBodyLimit::disable()),
         )
+        .route("/api/local", post(crate::fichiers::local))
+        .route("/api/fichier/lire", post(crate::fichiers::lire))
+        .route(
+            "/api/fichier/ecrire",
+            post(crate::fichiers::ecrire).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route("/api/identifiants", get(api::identifiants).post(api::identifiant_enregistrer))
+        .route("/api/identifiants/supprimer", post(api::identifiant_supprimer))
+        .route("/api/identifiants/secret", post(api::identifiant_secret))
         .route("/ws/session/{id}", get(ws_session))
+        .route_layer(axum::middleware::from_fn_with_state(etat.clone(), exiger_coffre_ouvert))
         // Tout ce qui précède exige le jeton ; les fichiers statiques, non.
         .route_layer(axum::middleware::from_fn_with_state(etat.clone(), exiger_jeton))
         .route("/", get(index))
         .route("/app.css", get(css))
         .route("/app.js", get(js))
+        .route("/fichiers.js", get(fichiers_js))
+        .route("/outils.js", get(outils_js))
+        .route("/identifiants.js", get(identifiants_js))
         .route("/logo.png", get(logo))
         .with_state(etat)
 }
 
+/// Scripts, images et liaisons de la page viennent de l'application seule : un
+/// nom ou un message qui passerait pour du HTML ne peut rien exécuter.
+const POLITIQUE_CONTENU: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+    img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; \
+    base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 /// Page principale.
-async fn index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+async fn index() -> impl IntoResponse {
+    ([(axum::http::header::CONTENT_SECURITY_POLICY, POLITIQUE_CONTENU)], Html(INDEX_HTML))
 }
 
 /// Feuille de style.
@@ -129,6 +190,29 @@ async fn js() -> impl IntoResponse {
     (
         [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
         APP_JS,
+    )
+}
+
+/// Verrou, palette et vues de l'interface.
+async fn outils_js() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        OUTILS_JS,
+    )
+}
+
+async fn identifiants_js() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        IDENTIFIANTS_JS,
+    )
+}
+
+/// Gestionnaire de fichiers de l'interface.
+async fn fichiers_js() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        FICHIERS_JS,
     )
 }
 
@@ -166,6 +250,11 @@ async fn pont_session(
             match message {
                 Message::Text(texte) => {
                     if let Some(action) = action_depuis_json(&texte) {
+                        // Coffre verrouillé : la session vit, mais plus rien
+                        // n'y est tapé ni cliqué.
+                        if etat_actions.drapeau.load(Ordering::Relaxed) && action.est_une_saisie() {
+                            continue;
+                        }
                         etat_actions.sessions.agir(&id_actions, action).await;
                     }
                 }
@@ -267,23 +356,60 @@ fn action_depuis_json(texte: &str) -> Option<ActionSession> {
 /// Démarre le serveur sur une adresse de boucle locale, port aléatoire.
 pub async fn demarrer(etat: Arc<Etat>) -> Result<Serveur, String> {
     let application = routeur(etat.clone());
+    // WebAuthn (Windows Hello) exige un nom, pas une adresse. « localhost » peut
+    // désigner ::1 : le même port y est pris aussi, pour qu'aucun autre
+    // programme ne puisse s'y glisser et recevoir le jeton.
     let ecouteur = tokio::net::TcpListener::bind(("127.0.0.1", 0u16))
         .await
         .map_err(|e| format!("Impossible d'ouvrir le port local : {e}"))?;
     let adresse = ecouteur
         .local_addr()
         .map_err(|e| format!("Adresse locale illisible : {e}"))?;
+    let mut hote = "127.0.0.1";
+    if let Ok(second) = tokio::net::TcpListener::bind(("::1", adresse.port())).await {
+        hote = "localhost";
+        let application = application.clone();
+        tokio::spawn(async move {
+            if axum::serve(second, application).await.is_err() {
+                eprintln!("Le serveur web (IPv6) s'est arrêté.");
+            }
+        });
+    }
     let jeton = etat.jeton.clone();
     tokio::spawn(async move {
         if axum::serve(ecouteur, application).await.is_err() {
             eprintln!("Le serveur web s'est arrêté.");
         }
     });
-    Ok(Serveur { adresse, jeton })
+    Ok(Serveur { adresse, hote, jeton })
 }
 
 #[cfg(test)]
 mod tests {
+    /// Windows Hello refuse une page servie sur une adresse IP : l'interface
+    /// s'ouvre sur « localhost », tenu en IPv4 comme en IPv6.
+    #[tokio::test]
+    async fn localhost_est_tenu_en_ipv4_et_ipv6() {
+        let etat = Arc::new(Etat {
+            drapeau: Default::default(),
+            fichiers: Default::default(),
+            modele: std::sync::Mutex::new(crate::modele::modele_de_test()),
+            sessions: crate::sessions::GestionnaireSessions::nouveau(),
+            sync: crate::sync::WorkerSync::nouveau(),
+            jeton: "demo".to_string(),
+            version: "0".to_string(),
+        });
+        let serveur = demarrer(etat).await.expect("serveur");
+        let port = serveur.adresse.port();
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+        if serveur.hote == "localhost" {
+            assert!(tokio::net::TcpStream::connect(("::1", port)).await.is_ok());
+        } else {
+            // Poste sans IPv6 : on reste sur l'adresse.
+            assert!(tokio::net::TcpListener::bind(("::1", 0u16)).await.is_err());
+        }
+    }
+
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -302,12 +428,16 @@ mod tests {
     }
 
     async fn serveur_test() -> (SocketAddr, Arc<Etat>) {
+        let modele = crate::modele::modele_de_test();
+        let drapeau = modele.drapeau.clone();
         let etat = Arc::new(Etat {
-            modele: std::sync::Mutex::new(crate::modele::modele_de_test()),
+            modele: std::sync::Mutex::new(modele),
             sessions: crate::sessions::GestionnaireSessions::nouveau(),
             sync: crate::sync::WorkerSync::nouveau(),
             version: "test".to_string(),
             jeton: "jeton-demo".to_string(),
+            drapeau,
+            fichiers: Default::default(),
         });
         (demarrer(etat.clone()).await.unwrap().adresse, etat)
     }
@@ -325,9 +455,133 @@ mod tests {
         }
         let bon = requete(adresse, "GET", "/api/etat", "X-Moskito-Token: jeton-demo\r\n", "").await;
         assert!(bon.starts_with("HTTP/1.1 200"));
-        for chemin in ["/", "/app.css", "/app.js"] {
+        for chemin in ["/", "/app.css", "/app.js", "/fichiers.js", "/outils.js", "/identifiants.js"] {
             assert!(requete(adresse, "GET", chemin, "", "").await.starts_with("HTTP/1.1 200"));
         }
+    }
+
+    /// Régression : coffre verrouillé, « Ouvrir un fichier » chargeait un autre
+    /// coffre et levait le verrou, et l'arbre ou les options restaient modifiables.
+    #[tokio::test]
+    async fn coffre_verrouille_refuse_toute_action() {
+        use moskito_core::coffre::Coffre;
+
+        let (adresse, etat) = serveur_test().await;
+        let jeton = "X-Moskito-Token: jeton-demo\r\n";
+        etat.modele.lock().unwrap().verrouiller_coffre().unwrap();
+
+        let autre = Coffre::nouveau().chiffrer("Autre-demo1").unwrap();
+        let ouvrir = serde_json::json!({ "contenu": autre, "mot_de_passe": "Autre-demo1" }).to_string();
+        let options = serde_json::to_string(&etat.modele.lock().unwrap().options).unwrap();
+        for (methode, chemin, corps) in [
+            ("POST", "/api/ouvrir", ouvrir.as_str()),
+            ("PUT", "/api/options", options.as_str()),
+            ("POST", "/api/options/reinitialiser", ""),
+            ("POST", "/api/arbre/ajouter", r#"{"dossier":true,"nom":"LABO"}"#),
+            ("POST", "/api/bio", r#"{"cred_id":"a","iv":"b","blob":"c"}"#),
+            ("GET", "/api/identifiants", ""),
+            ("POST", "/api/identifiants", r#"{"nom":"demo"}"#),
+            ("POST", "/api/identifiants/secret", r#"{"nom":"demo"}"#),
+        ] {
+            let r = requete(adresse, methode, chemin, jeton, corps).await;
+            assert!(r.contains("Le coffre est verrouillé"), "{methode} {chemin} : {r}");
+        }
+        {
+            let modele = etat.modele.lock().unwrap();
+            assert!(modele.verrouille && modele.arbre.racine.children.is_empty());
+        }
+        for chemin in ["/api/etat", "/api/verrou", "/api/apropos", "/api/sync/etat"] {
+            let r = requete(adresse, "GET", chemin, jeton, "").await;
+            assert!(!r.contains("Le coffre est verrouillé\",\"ok\":false") && r.starts_with("HTTP/1.1 200"), "{chemin} : {r}");
+        }
+    }
+
+    /// Régression : un nom de connexion contenant du HTML s'exécutait dans la
+    /// liste des tunnels des propriétés avancées.
+    #[tokio::test]
+    async fn les_noms_ne_deviennent_pas_du_html() {
+        assert!(APP_JS.contains(r#"data-opts="${echapper(opts.join("|"))}""#));
+        // Seconde barrière : la page refuse tout script écrit dans le HTML.
+        let (adresse, _etat) = serveur_test().await;
+        let r = requete(adresse, "GET", "/", "", "").await;
+        assert!(r.contains("content-security-policy:") && r.contains("script-src 'self';"), "{}", &r[..300]);
+    }
+
+    /// app.js est chargé en dernier : un script qui se brancherait tout seul
+    /// trouverait `$` indéfini et aucun de ses boutons ne répondrait.
+    #[test]
+    fn l_ecran_des_identifiants_est_branche_par_app_js() {
+        assert!(APP_JS.contains("\nbrancherIdentifiants();"));
+        assert!(!IDENTIFIANTS_JS.contains("\nbrancherIdentifiants();"));
+    }
+
+    /// La gestion du coffre s'ouvre depuis la barre principale et à côté du
+    /// choix de l'identifiant, plus par des petits liens en bas du panneau.
+    #[test]
+    fn le_coffre_a_des_boutons_visibles() {
+        assert!(INDEX_HTML.contains("class=\"ic ic-coffre\" data-act=\"Identifiants du coffre…\""));
+        assert!(INDEX_HTML.contains("class=\"champ-btn\" id=\"ident-gerer\""));
+        assert!(!INDEX_HTML.contains("ident-liens"));
+    }
+
+    /// « Enregistrer » un identifiant referme la fenêtre du coffre.
+    #[test]
+    fn enregistrer_un_identifiant_ferme_la_fenetre() {
+        assert!(IDENTIFIANTS_JS.contains("// Enregistré : la fenêtre se ferme.\n  fermerIdentifiants();"));
+        assert!(INDEX_HTML.contains("id=\"f-herite\""));
+    }
+
+    /// Un menu déplié a un bord net : pas de large ombre qui laisse l'écran
+    /// paraître au travers.
+    #[test]
+    fn les_menus_deplies_ont_un_bord_net() {
+        assert!(APP_CSS.contains("body .dropdown, body .ctx, body .selmenu{"));
+    }
+
+    /// Le SFTP se voit dès l'ouverture : un bouton nommé dans la barre principale.
+    #[test]
+    fn le_sftp_a_un_bouton_dans_la_barre() {
+        assert!(INDEX_HTML.contains("class=\"ic ic-sftp\" data-act=\"Fichiers (SFTP)\""));
+    }
+
+    /// Sous Linux, les barres de défilement superposées se dessinent par-dessus
+    /// les menus : la page dessine les siennes, qui restent à leur place.
+    #[test]
+    fn les_barres_de_defilement_ne_traversent_pas_les_menus() {
+        assert!(APP_CSS.contains("::-webkit-scrollbar{"));
+    }
+
+    /// Les boutons d'affichage sont de vrais boutons nommés, et une session
+    /// ouverte ne leur vole pas Entrée ni Espace.
+    #[test]
+    fn les_boutons_de_vue_partagee_sont_utilisables_au_clavier() {
+        assert!(OUTILS_JS.contains("createElement(\"button\")"));
+        assert!(OUTILS_JS.contains("\"aria-label\""));
+        assert!(APP_JS.contains("if (toucheDeBoutonVue(e)) return;"));
+    }
+
+    /// Régression : un mot de passe collé dans un champ partait aussi vers la
+    /// session ouverte.
+    #[test]
+    fn un_collage_dans_un_champ_ne_part_pas_vers_la_session() {
+        assert!(APP_JS.contains("if (!collageVersSession(e.target)) return;"));
+        assert!(APP_JS.contains("if (!collageVersSession(document.activeElement)) return;"));
+    }
+
+    /// Régression : le « + » n'ajoutait que des connexions, et un dossier ne se
+    /// créait à la racine depuis aucun menu dès qu'une entrée était choisie.
+    #[test]
+    fn un_dossier_se_cree_a_la_racine() {
+        assert!(APP_JS.contains(r##"$("#btn-add").addEventListener("click", menuAjout);"##));
+        assert!(APP_JS.contains(r##"$("#tree").addEventListener("contextmenu", ctxArbreVide);"##));
+        assert!(APP_JS.contains(r#"case "Nouveau dossier à la racine": return nouvelleConnexion(true, ETAT.arbre);"#));
+    }
+
+    /// Régression : après une recherche, cliquer dans la session laissait le
+    /// clavier et le collage au champ.
+    #[test]
+    fn cliquer_dans_une_session_quitte_le_champ() {
+        assert_eq!(APP_JS.matches("quitterLeChamp();").count(), 2);
     }
 
     #[tokio::test]
@@ -467,6 +721,23 @@ mod tests {
         let prefixe = APP_CSS.matches("-webkit-user-select:none").count();
         // chaque règle compte une forme préfixée et une forme standard
         assert!(prefixe > 0 && total == 2 * prefixe, "{prefixe} sur {total}");
+    }
+
+    /// Régression : le gestionnaire de fichiers retient les touches de la
+    /// fenêtre dès la capture ; il arrêtait aussi Entrée avant le champ de
+    /// chemin, qu'on ne pouvait donc pas valider.
+    #[test]
+    fn entree_atteint_les_champs_de_chemin() {
+        assert!(FICHIERS_JS.contains("if (!ev.target.closest(\".fic-chemin\")) ev.stopPropagation();"));
+        assert!(!FICHIERS_JS.contains("\n    ev.stopPropagation();\n    if (EDITEUR)"));
+    }
+
+    /// Régression : après un verrouillage puis une réouverture, le panneau
+    /// Propriétés restait vide sous le nom de la connexion.
+    #[test]
+    fn la_reouverture_remplit_le_panneau_des_proprietes() {
+        assert!(OUTILS_JS.contains("REPRISE = SELECTION ? SELECTION.id : REPRISE;"));
+        assert!(APP_JS.contains("else remplirProps(retrouve || premiereConnexion(ETAT.arbre) || ETAT.arbre);"));
     }
 
     /// Les réglages de la fenêtre avancée se relisent, puis partent à l'export

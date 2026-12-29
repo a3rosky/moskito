@@ -147,7 +147,7 @@ const OPTIONS_DEMO = {
   CloseTabOnSessionEnd: true, ConfirmCloseActiveSession: true, OpenOnDoubleClick: true,
   OpenBehavior: "Nouvel onglet", ShowTreeHosts: true, ShowTreeBadges: true, ExpandFoldersOnStart: false,
   VaultPath: "",
-  RememberCredentials: true, InheritFolderCredentials: true, VaultLockAfter: "Jamais",
+  RememberCredentials: true, InheritFolderCredentials: true, LockWithSession: true, VaultLockAfter: "Jamais",
   RdpDefaultResolution: "Ajuster à la fenêtre", RdpDefaultColors: "32 bits",
   RdpDynamicResize: true, RdpClipboard: true, RdpAudio: false, RdpClipboard: true, RdpAudio: false,
   SshFont: "DejaVu Sans Mono 13 px", SshPalette: "Vert sur noir", SshKeepAlive: true,
@@ -185,6 +185,7 @@ function demoArbre() {
 let MODE_DEMO = false;           // vrai si l'API est injoignable
 let ETAT = { version: "…", chemin_config: "", arbre: null, options: {} };
 let SELECTION = null;            // nœud sélectionné dans l'arbre
+let REPRISE = null;              // sélection à retrouver après un verrouillage
 let SESSIONS = [];               // onglets ouverts
 let ONGLET_ACTIF = -1;
 let COMPTEUR_SESSIONS = 0;
@@ -272,9 +273,10 @@ function demanderFormulaire(titre, champs, bouton) {
         entree = document.createElement("select");
         for (const opt of c.options || []) {
           const o = document.createElement("option");
-          o.value = opt;
-          o.textContent = opt;
-          if (opt === c.valeur) o.selected = true;
+          const valeur = typeof opt === "string" ? opt : opt.valeur;
+          o.value = valeur;
+          o.textContent = typeof opt === "string" ? opt : opt.libelle;
+          if (valeur === c.valeur) o.selected = true;
           entree.appendChild(o);
         }
       } else {
@@ -350,6 +352,7 @@ const PROTOCOLES_CREATION = ["RDP", "SSH", "TELNET"];
 function fermerSuperpositions() {
   if ($("#modal").classList.contains("open")) { $("#modal-no").click(); return; }
   $("#settings").classList.remove("open");
+  fermerIdentifiants();
   fermerAdv();
   fermerMenus();
   $("#sync-panel").classList.remove("open");
@@ -359,6 +362,7 @@ function uneSuperpositionOuverte() {
   return $("#modal").classList.contains("open") ||
     $("#settings").classList.contains("open") ||
     $("#adv").classList.contains("open") ||
+    $("#idents").classList.contains("open") ||
     !!$("#menu .dropdown.open") || $("#ctx").classList.contains("open") ||
     $("#sync-panel").classList.contains("open");
 }
@@ -736,6 +740,7 @@ function premiereConnexion(racine, protocole) {
 }
 
 function trouverNoeud(id, n) {
+  if (!n && RAPIDES.has(id)) return RAPIDES.get(id);
   const racine = n || ETAT.arbre;
   if (!racine) return null;
   if (racine.id === id) return racine;
@@ -775,7 +780,14 @@ function remplirProps(n) {
   $("#f-user").value = n.utilisateur || "";
   $("#f-pass").value = n.mot_de_passe || "";
   $("#f-domain").value = n.domaine || "";
+  remplirChoixIdentifiant(n);
+  marquerModifie(false);
   majMetriques();
+}
+
+/** Enregistrer et Annuler ne ressortent que s'il y a quelque chose à faire. */
+function marquerModifie(oui) {
+  $(".props-actions").classList.toggle("inchange", !oui);
 }
 
 /** Corps JSON de PUT /api/noeud à partir d'un nœud. */
@@ -795,6 +807,24 @@ function corpsNoeud(n) {
   };
 }
 
+/** PUT /api/noeud. Un identifiant partagé modifié : pour qui ? Faux si annulé. */
+async function envoyerNoeud(corps) {
+  try {
+    await apiAppel("PUT", "/api/noeud", corps);
+  } catch (err) {
+    if (!err.reponse || err.reponse.action !== "portee") throw err;
+    const autres = Number(err.reponse.message);
+    const r = await demanderFormulaire(
+      "Identifiant partagé avec " + autres + (autres > 1 ? " autres" : " autre"),
+      [{ nom: "portee", label: "Appliquer ce changement à", type: "select", valeur: "toutes", large: true,
+        options: [{ valeur: "toutes", libelle: "Toutes les connexions qui l'utilisent" },
+          { valeur: "cette", libelle: "Cette connexion seulement" }] }], "Appliquer");
+    if (!r) return false;
+    await apiAppel("PUT", "/api/noeud", Object.assign(corps, { portee: r.portee }));
+  }
+  return true;
+}
+
 /** Bouton ENREGISTRER : propriétés du nœud, puis sauvegarde de la config. */
 async function enregistrerProps() {
   const n = SELECTION;
@@ -803,14 +833,24 @@ async function enregistrerProps() {
   if (!n.dossier) n.protocole = $("#f-proto").value;
   n.hote = $("#f-host").value;
   n.port = $("#f-port").value;
-  n.utilisateur = $("#f-user").value;
-  n.mot_de_passe = $("#f-pass").value;
-  n.domaine = $("#f-domain").value;
+  const choix = $("#f-ident").value;
+  const autre = choix.toLowerCase() !== String(n.identifiant || "").toLowerCase();
+  const bascule = HERITE !== !!n.herite;
+  if (!HERITE && !(autre && choix)) {
+    n.utilisateur = $("#f-user").value;
+    n.mot_de_passe = $("#f-pass").value;
+    n.domaine = $("#f-domain").value;
+  }
   if (!MODE_DEMO) {
     try {
-      await apiAppel("PUT", "/api/noeud", corpsNoeud(n));
+      const corps = corpsNoeud(n);
+      if (bascule) corps.herite = HERITE;
+      if (autre && !HERITE) corps.identifiant = choix;
+      if (!(await envoyerNoeud(corps))) return;
       await apiAppel("POST", "/api/enregistrer");
       await chargerEtat();
+      const relu = trouverNoeud(n.id);
+      if (relu) remplirProps(relu);
     } catch (err) {
       toast("Échec de l'enregistrement : " + err.message, false);
       return;
@@ -869,7 +909,7 @@ const A = {
   mdp: (cle, val) =>
     `<input class="inp2" type="password" value="${echapper(val)}" data-param="${cle}">`,
   sel: (cle, val, opts) =>
-    `<div class="sel" data-param="${cle}" data-opts="${opts.join("|")}">${echapper(val)}<span class="car">▼</span></div>`,
+    `<div class="sel" data-param="${cle}" data-opts="${echapper(opts.join("|"))}">${echapper(val)}<span class="car">▼</span></div>`,
   sw: (cle, on) =>
     `<div class="sw${on ? " on" : ""}" data-sw data-param="${cle}"></div>`,
   seg: (cle, opts, val) =>
@@ -962,7 +1002,7 @@ function sectionsAdv(n) {
       { icone: "🔐", label: "Sécurité", html: [
         A.card("Authentification", [
           A.row("Niveau de sécurité", "", A.sel("Rdp.Secu.Niveau", valParam(n, "Rdp.Secu.Niveau", "Négociation automatique"), NIVEAUX_SECU)),
-          A.row("Authentification du serveur", "Vérifier l'identité du serveur distant", A.sel("Rdp.Secu.Serveur", valParam(n, "Rdp.Secu.Serveur", "Accepter sans vérifier"), AUTH_SERVEUR)),
+          A.row("Authentification du serveur", "Vérifier l'identité du serveur distant", A.sel("Rdp.Secu.Serveur", valParam(n, "Rdp.Secu.Serveur", "Demander"), AUTH_SERVEUR)),
         ]),
       ].join("") },
     ];
@@ -1110,6 +1150,13 @@ function ouvrirAdv(n) {
     $$("#adv-main .adv-page").forEach((pg) => pg.classList.toggle("active", pg.dataset.i === el.dataset.i));
     $("#adv-main").scrollTop = 0;
   }));
+  // Hérités : ce qu'on taperait ici serait ignoré.
+  if (n.herite) {
+    for (const champ of $$('#adv [data-champ="utilisateur"], #adv [data-champ="mot_de_passe"], #adv [data-champ="domaine"]')) {
+      champ.disabled = true;
+      champ.placeholder = champ.title = "Hérité du dossier";
+    }
+  }
   $("#adv").classList.add("open");
 }
 
@@ -1128,12 +1175,16 @@ async function appliquerAdv() {
   $$("#adv [data-param]").forEach((el) => { n.params[el.dataset.param] = String(valeurCtrl(el)); });
   if (n.params["Tunnel.Via"] === SANS_TUNNEL) n.params["Tunnel.Via"] = "";
   if (!MODE_DEMO) {
-    try { await apiAppel("PUT", "/api/noeud", corpsNoeud(n)); }
-    catch (err) { toast("Échec : " + err.message, false); return; }
+    try {
+      if (!(await envoyerNoeud(corpsNoeud(n)))) return;
+    } catch (err) { toast("Échec : " + err.message, false); return; }
   }
+  const choisi = n === SELECTION;
   fermerAdv();
+  if (!MODE_DEMO) await chargerEtat();
   rendreArbre($("#search").value);
-  if (n === SELECTION) remplirProps(n);
+  const relu = choisi && (MODE_DEMO ? n : trouverNoeud(n.id));
+  if (relu) remplirProps(relu);
   toast("Propriétés avancées appliquées");
 }
 
@@ -1273,19 +1324,21 @@ function construireVue(s) {
 }
 
 function activerSession(i) {
+  const precedente = SESSIONS[ONGLET_ACTIF];
   ONGLET_ACTIF = SESSIONS.length ? i : -1;
-  SESSIONS.forEach((s, j) => s.vue.classList.toggle("active", j === ONGLET_ACTIF));
+  disposerVues(precedente);
   $("#view-empty").classList.toggle("active", SESSIONS.length === 0);
   rendreOnglets();
   majMetriques();
   // la vue vient d'être affichée : (re)mesurer les canvas qui étaient masqués
-  const s = SESSIONS[ONGLET_ACTIF];
-  if (s && s.term) {
-    mesurerTerminal(s);
-    dessinerTerminal(s);
-    envoyerTailleTerm(s);
-  } else if (s && s.rdp && s.rdp.surRedim) {
-    s.rdp.surRedim();
+  for (const s of VUES) {
+    if (s.term) {
+      mesurerTerminal(s);
+      dessinerTerminal(s);
+      envoyerTailleTerm(s);
+    } else if (s.rdp && s.rdp.surRedim) {
+      s.rdp.surRedim();
+    }
   }
 }
 
@@ -1308,6 +1361,8 @@ function rendreOnglets() {
     if (s.terminee) el.classList.add("terminee");
     c.appendChild(el);
   });
+  cacherBulle();
+  if (SESSIONS.length > 1) c.appendChild(boutonsVues());
   memoriserOnglets();
 }
 
@@ -1470,10 +1525,25 @@ function copierTexte(txt) {
   return true;
 }
 
+/** Un collage ne part vers la session que s'il la vise : jamais celui d'un
+    champ (mot de passe compris), d'une fenêtre ouverte ou de l'écran du coffre. */
+function collageVersSession(cible) {
+  if (cible && cible.closest && cible.closest("input, textarea, select, [contenteditable]")) return false;
+  return !coffreVerrouille() && !$(".modal.open, .settings.open, .adv.open, .fichiers.open");
+}
+
+/** Un clic dans une session lui rend le clavier : le dessin empêche le geste
+    habituel du navigateur, et le champ de recherche le gardait. */
+function quitterLeChamp() {
+  const a = document.activeElement;
+  if (a && a.closest("input, textarea, select")) a.blur();
+}
+
 /** Colle le presse-papier dans la session terminal. */
 /** Collage depuis le presse-papier système (appelé par la fenêtre native). */
 function collerNatif(txt) {
   if (!txt) return;
+  if (!collageVersSession(document.activeElement)) return;
   const s = sessionCourante();
   if (s && s.type === "term") {
     envoyerJSON(s, { t: "saisie", data: txt });
@@ -1536,6 +1606,7 @@ function initialiserTerminal(s, canvas) {
 
   // --- sélection de texte à la souris ---
   canvas.addEventListener("mousedown", (ev) => {
+    quitterLeChamp();
     if (ev.button !== 0) return;
     ev.preventDefault();
     const c = celluleDepuisEvent(s, ev);
@@ -1856,6 +1927,7 @@ function initialiserRdp(s, canvas) {
   const boutons = ["gauche", "milieu", "droite", "x1", "x2"];
   canvas.addEventListener("mousedown", (ev) => {
     ev.preventDefault();
+    quitterLeChamp();
     const p = pos(ev);
     s.rdp.drag = true;
     envoyerJSON(s, { t: "souris", x: p.x, y: p.y, bouton: boutons[ev.button] || "gauche", presse: true });
@@ -1943,9 +2015,14 @@ function connecterRdp(s) {
 async function demanderCertificat(s, empreinte) {
   const n = trouverNoeud(s.idNoeud);
   if (!n) return;
-  const ok = await confirmer("Certificat inconnu",
-    `L'identité du serveur « ${s.nom} » ne peut pas être vérifiée. ` +
-    `Empreinte SHA-256 : ${empreinte}. Faire confiance à ce certificat et se connecter ?`);
+  const ok = valParam(n, "Rdp.Secu.Empreinte", "")
+    ? await confirmer("Le certificat du serveur a changé",
+      `Attention : « ${s.nom} » ne présente plus le certificat enregistré. Le serveur a pu le ` +
+      `renouveler, ou quelqu'un s'interpose sur le réseau. Nouvelle empreinte SHA-256 : ` +
+      `${empreinte}. N'acceptez que si ce changement est attendu.`)
+    : await confirmer("Certificat inconnu",
+      `L'identité du serveur « ${s.nom} » ne peut pas être vérifiée. ` +
+      `Empreinte SHA-256 : ${empreinte}. Faire confiance à ce certificat et se connecter ?`);
   if (!ok) return;
   n.params = n.params || {};
   n.params["Rdp.Secu.Empreinte"] = empreinte;
@@ -2137,6 +2214,8 @@ async function chargerSync() {
   $("#sync-age").textContent = e.dernier_passage
     ? "il y a " + dureeLisible(Date.now() - new Date(e.dernier_passage).getTime()) : "—";
 
+  $("#sync-imposer").style.display = e.recul ? "" : "none";
+
   const panneau = $("#sync-panel");
   $$(".sp-item", panneau).forEach((x) => x.remove());
   (e.changements || []).forEach((c) => {
@@ -2220,7 +2299,8 @@ function enregistrerOptions() {
 let ONGLETS_RESTAURES = false;
 function memoriserOnglets() {
   if (!ONGLETS_RESTAURES) return;
-  const ids = reglageActif("ReopenTabs", true) ? SESSIONS.map((s) => s.idNoeud) : [];
+  const ids = reglageActif("ReopenTabs", true)
+    ? SESSIONS.map((s) => s.idNoeud).filter((id) => !RAPIDES.has(id)) : [];
   const onglets = ids.map((id) => ({ SourceId: id, Kind: "" }));
   if (JSON.stringify(onglets) === JSON.stringify(OPTIONS.OpenTabs || [])) return;
   OPTIONS.OpenTabs = onglets;
@@ -2254,17 +2334,9 @@ function delaiVerrouillage() {
 
 async function verrouillerSiInactif() {
   const delai = delaiVerrouillage();
-  if (!delai || MODE_DEMO || $("#verrou").classList.contains("open")) return;
+  if (!delai || MODE_DEMO || coffreVerrouille()) return;
   if (Date.now() - DERNIERE_ACTIVITE < delai) return;
-  try { await apiAppel("POST", "/api/coffre/fermer"); }
-  catch (err) { toast("Verrouillage impossible : " + err.message, false); return; }
-  ONGLETS_RESTAURES = false;
-  while (SESSIONS.length) retirerOnglet(0);
-  fermerSuperpositions();
-  SELECTION = null;
-  $("#tree").innerHTML = "";
-  $$(".props input").forEach((c) => { c.value = ""; });
-  await chargerEtat();
+  await verrouillerCoffre();
 }
 
 function surveillerInactivite() {
@@ -2284,6 +2356,8 @@ const b64dec = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 /** Vrai si une authentification biométrique de plateforme est disponible. */
 async function bioSupportee() {
   try {
+    // WebAuthn refuse une page servie sur une adresse IP.
+    if (/^[\d.]+$|:/.test(location.hostname)) return false;
     return !!(window.PublicKeyCredential && window.crypto && crypto.subtle
       && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
   } catch (e) { return false; }
@@ -2527,113 +2601,6 @@ async function appliquerParametres() {
   toast("Paramètres appliqués");
 }
 
-/* ============================ fichiers (SFTP) =========================== */
-let SFTP = null;
-
-async function ouvrirSftp(n) {
-  fermerMenus();
-  if (!n || n.dossier || !/^SSH/i.test(n.protocole || "")) {
-    toast("Sélectionnez une connexion SSH", false);
-    return;
-  }
-  if (MODE_DEMO) { toast("Indisponible en démonstration", false); return; }
-  SFTP = { id: n.id, chemin: "", entrees: [] };
-  $("#sftp-titre").textContent = "Fichiers — " + n.nom;
-  $("#sftp").classList.add("open");
-  await sftpAction("lister", "");
-}
-
-function sftpJoindre(nom) {
-  return SFTP.chemin.replace(/\/$/, "") + "/" + nom;
-}
-
-async function sftpAction(action, chemin) {
-  const s = SFTP;
-  $("#sftp-etat").textContent = "Connexion au serveur…";
-  try {
-    const rep = await apiAppel("POST", "/api/sftp",
-      { id_noeud: s.id, action: action, chemin: chemin }, 600000);
-    if (s !== SFTP) return;
-    if (rep.enregistre) {
-      $("#sftp-etat").textContent = "Enregistré : " + rep.enregistre;
-      return;
-    }
-    s.chemin = rep.chemin;
-    s.entrees = rep.entrees || [];
-    sftpAfficher();
-    $("#sftp-etat").textContent = s.entrees.length + " élément(s)";
-  } catch (err) {
-    if (s !== SFTP) return;
-    $("#sftp-etat").textContent = err.message;
-    const q = err.reponse && err.reponse.cle_ssh;
-    if (q && (await accepterCleSsh(q)) && s === SFTP) await sftpAction(action, chemin);
-  }
-}
-
-function sftpAfficher() {
-  $("#sftp-chemin").textContent = SFTP.chemin;
-  const liste = $("#sftp-liste");
-  liste.innerHTML = "";
-  SFTP.entrees.forEach((e) => {
-    const ligne = document.createElement("div");
-    ligne.className = "sftp-ligne";
-    ligne.innerHTML = `<span>${e.dossier ? "📁" : "📄"} ${echapper(e.nom)}</span>` +
-      `<span class="host">${e.dossier ? "" : tailleLisible(e.taille)}</span>`;
-    ligne.title = e.dossier ? "Ouvrir le dossier" : "Télécharger";
-    ligne.addEventListener("click", () =>
-      sftpAction(e.dossier ? "lister" : "telecharger", sftpJoindre(e.nom)));
-    liste.appendChild(ligne);
-  });
-}
-
-function tailleLisible(o) {
-  if (o < 1024) return o + " o";
-  if (o < 1048576) return (o / 1024).toFixed(1) + " Ko";
-  return (o / 1048576).toFixed(1) + " Mo";
-}
-
-function sftpEnvoyer() {
-  const champ = document.createElement("input");
-  champ.type = "file";
-  champ.style.display = "none";
-  document.body.appendChild(champ);
-  champ.addEventListener("change", async () => {
-    const f = champ.files && champ.files[0];
-    champ.remove();
-    if (!f || !SFTP) return;
-    if (SFTP.entrees.some((e) => e.nom === f.name) &&
-        !(await confirmer("Remplacer le fichier", `« ${f.name} » existe déjà. Le remplacer ?`))) return;
-    const s = SFTP;
-    $("#sftp-etat").textContent = "Envoi de " + f.name + "…";
-    try {
-      const url = "/api/sftp/envoyer?id_noeud=" + encodeURIComponent(s.id) +
-        "&chemin=" + encodeURIComponent(sftpJoindre(f.name));
-      const entetes = JETON ? { "X-Moskito-Token": JETON } : {};
-      const r = await fetch(url, { method: "POST", headers: entetes, body: f });
-      if (!r.ok) throw new Error(r.status === 413 ? "fichier de plus de 200 Mo" : "HTTP " + r.status);
-      const rep = await r.json();
-      if (!rep.ok) throw new Error(rep.message || "envoi refusé");
-      if (s === SFTP) await sftpAction("lister", s.chemin);
-    } catch (err) {
-      $("#sftp-etat").textContent = "Envoi impossible : " + err.message;
-    }
-  });
-  champ.click();
-}
-
-function initialiserSftp() {
-  $("#sftp-fermer").addEventListener("click", () => { SFTP = null; $("#sftp").classList.remove("open"); });
-  $("#sftp-parent").addEventListener("click", () => {
-    if (SFTP && SFTP.chemin) sftpAction("lister", SFTP.chemin.replace(/\/[^/]*\/?$/, "") || "/");
-  });
-  $("#sftp-envoyer").addEventListener("click", sftpEnvoyer);
-  $("#sftp-dossier").addEventListener("click", async () => {
-    if (!SFTP) return;
-    const nom = await demander("Nouveau dossier", "Nom du dossier à créer :", "");
-    if (nom && nom.trim()) await sftpAction("creer", sftpJoindre(nom.trim()));
-  });
-}
-
 /* ====================== fichiers locaux (ouvrir / CSV) ================== */
 /** Sélectionne un fichier local et lit son contenu texte → Promise<string|null>. */
 function lireFichier(accept) {
@@ -2765,6 +2732,8 @@ async function executerAction(act, objet) {
   switch (act) {
     case "Nouvelle connexion": return nouvelleConnexion(false);
     case "Nouveau dossier": return nouvelleConnexion(true);
+    case "Nouvelle connexion à la racine": return nouvelleConnexion(false, ETAT.arbre);
+    case "Nouveau dossier à la racine": return nouvelleConnexion(true, ETAT.arbre);
     case "Se connecter": return ouvrirSession(SELECTION, false, false);
     case "Ouvrir dans un nouvel onglet": return ouvrirSession(SELECTION, true, false);
     case "Déconnecter":
@@ -2809,6 +2778,14 @@ async function executerAction(act, objet) {
     case "Importer des connexions": return importerConnexions();
     case "Exporter les connexions": return exporterConnexions();
     case "Fichiers (SFTP)": return ouvrirSftp(SELECTION);
+    case "Connexion rapide…": return connexionRapide(null);
+    case "Rechercher…": return ouvrirPalette();
+    case "Verrouiller le coffre": return verrouillerCoffre();
+    case "Identifiants du coffre…": return ouvrirIdentifiants();
+    case "Une seule session": return choisirPartage(1);
+    case "Deux côte à côte": return choisirPartage(2);
+    case "Trois côte à côte": return choisirPartage(3);
+    case "Grille 2 × 2": return choisirPartage(4);
     case "Couper": return couper();
     case "Guide de démarrage": return afficherGuide();
     case "Paramètres": return ouvrirParametres();
@@ -2872,8 +2849,31 @@ function protocoleDuDossier(dossier) {
   return "RDP";
 }
 
-async function nouvelleConnexion(dossier) {
+/** Bouton « + » : connexion ou dossier, dans le dossier choisi ou à la racine. */
+function menuAjout(e) {
+  e.stopPropagation();
   const parent = parentDeSelection();
+  const r = $("#btn-add").getBoundingClientRect();
+  ouvrirCtx(r.left, r.bottom + 4, "Ajouter dans « " + parent.nom + " »", [
+    { act: "Nouvelle connexion", label: "＋ Nouvelle connexion" },
+    { act: "Nouveau dossier", label: "📁 Nouveau dossier" },
+    ...(parent === ETAT.arbre ? []
+      : [{ sep: true }, { act: "Nouveau dossier à la racine", label: "📁 Nouveau dossier à la racine" }]),
+  ]);
+}
+
+/** Clic droit sous les lignes de l'arbre : on crée à la racine. */
+function ctxArbreVide(e) {
+  if (e.target.closest(".row")) return;
+  e.preventDefault();
+  ouvrirCtx(e.clientX, e.clientY, "Racine", [
+    { act: "Nouvelle connexion à la racine", label: "＋ Nouvelle connexion" },
+    { act: "Nouveau dossier à la racine", label: "📁 Nouveau dossier" },
+  ]);
+}
+
+async function nouvelleConnexion(dossier, parentImpose) {
+  const parent = parentImpose || parentDeSelection();
 
   // Formulaire de création : nom + type de connexion + hôte + port.
   let valeurs = { nom: dossier ? "Nouveau dossier" : "Nouvelle connexion", protocole: "RDP", hote: "", port: 3389 };
@@ -2883,13 +2883,15 @@ async function nouvelleConnexion(dossier) {
       { nom: "hote", label: "Hôte ou adresse IP", type: "text", valeur: "", indice: "serveur.exemple.fr", large: true },
       { nom: "protocole", label: "Type", type: "select", valeur: protocoleDuDossier(parent), options: PROTOCOLES_CREATION },
       { nom: "port", label: "Port", type: "number", valeur: portParDefaut(protocoleDuDossier(parent)) },
-    ]);
+    ].concat(IDENTIFIANTS.length ? [{ nom: "identifiant", label: "Identifiant du coffre", type: "select",
+      valeur: "", options: choixIdentifiants("Aucun"), large: true }] : []));
     if (!saisi) return; // annulé
     valeurs = {
       nom: saisi.nom || "Nouvelle connexion",
       protocole: saisi.protocole || "RDP",
       hote: saisi.hote || "",
       port: saisi.port || portParDefaut(saisi.protocole),
+      identifiant: saisi.identifiant || "",
     };
   }
 
@@ -2919,7 +2921,16 @@ async function nouvelleConnexion(dossier) {
     await chargerEtat();
     if (rep && rep.noeud) {
       const n = trouverNoeud(rep.noeud.id);
-      if (n) { SELECTION = n; remplirProps(n); }
+      if (n) {
+        if (valeurs.identifiant) {
+          await apiAppel("PUT", "/api/noeud",
+            Object.assign(corpsNoeud(n), { identifiant: valeurs.identifiant }));
+          await apiAppel("POST", "/api/enregistrer");
+          await chargerEtat();
+        }
+        SELECTION = trouverNoeud(rep.noeud.id) || n;
+        remplirProps(SELECTION);
+      }
     }
     rendreArbre($("#search").value);
     toast((dossier ? "Nouveau dossier" : "Nouvelle connexion") + " créé dans " + parent.nom);
@@ -3277,9 +3288,13 @@ function demarrerInterface() {
 
   // --- panneau Propriétés ---
   $("#btn-save").addEventListener("click", enregistrerProps);
+  for (const type of ["input", "change"]) {
+    document.querySelector(".panel.props").addEventListener(type, () => marquerModifie(true));
+  }
   $("#btn-reset").addEventListener("click", reinitialiserProps);
   $("#adv-btn").addEventListener("click", () => { if (SELECTION) ouvrirAdv(SELECTION); });
-  $("#btn-add").addEventListener("click", () => nouvelleConnexion(false));
+  $("#btn-add").addEventListener("click", menuAjout);
+  $("#tree").addEventListener("contextmenu", ctxArbreVide);
 
   // Clic droit DANS la session : jamais de menu — en RDP il est transmis au
   // bureau distant, en terminal il colle (comportement attendu d'un terminal).
@@ -3307,6 +3322,13 @@ function demarrerInterface() {
   $("#sync-importer").addEventListener("click", (e) => {
     e.stopPropagation();
     syncAction("/api/sync/importer", "Import");
+  });
+  $("#sync-imposer").addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (await confirmer("Renvoyer la version de ce poste",
+      "La version du serveur sera remplacée par celle de ce poste. Une copie de celle du serveur est d'abord gardée ici. Continuer ?")) {
+      syncAction("/api/sync/imposer", "Envoi");
+    }
   });
 
   // --- Paramètres ---
@@ -3385,7 +3407,8 @@ function demarrerInterface() {
     // Avant l'envoi au poste distant : le raccourci vaut aussi en session.
     if (e.ctrlKey && e.shiftKey && e.code === "KeyL") { e.preventDefault(); basculerColonne(); return; }
     const dansChamp = e.target.closest("input, textarea, select");
-    if (dansChamp) return;
+    if (dansChamp || coffreVerrouille()) return;
+    if (toucheDeBoutonVue(e)) return;
     if ($("#settings").classList.contains("open") || $("#adv").classList.contains("open")) return;
 
     // les sessions captent le clavier : aucune touche ne leur est volée
@@ -3436,6 +3459,7 @@ function demarrerInterface() {
 
   // --- collage dans le terminal ---
   document.addEventListener("paste", (e) => {
+    if (!collageVersSession(e.target)) return;
     const s = sessionCourante();
     if (!s || s.type !== "term") return;
     const txt = e.clipboardData && e.clipboardData.getData("text");
@@ -3529,17 +3553,28 @@ async function chargerEtat() {
   Object.assign(OPTIONS, e.options || {});
   appliquerTheme(OPTIONS.Theme);
   appliquerApparence();
+  $("#coffre-renforcer-ligne").style.display = e.coffre_ancien ? "" : "none";
   if (e.verrouille) {
     afficherVerrou(e);
     return;
   }
   $("#verrou").classList.remove("open");
   appliquerTaillesPanneaux();
-  const retrouve = SELECTION ? trouverNoeud(SELECTION.id) : null;
-  if (retrouve) SELECTION = retrouve;
+  await chargerIdentifiants().catch(() => {});
+  // Une sélection rechargée garde sa saisie en cours ; après un verrouillage,
+  // ou si elle n'existe plus, le panneau des propriétés est rempli à nouveau.
+  const voulu = REPRISE || (SELECTION && SELECTION.id);
+  if (voulu) {
+    const retrouve = trouverNoeud(voulu);
+    if (retrouve && !REPRISE) SELECTION = retrouve;
+    else remplirProps(retrouve || premiereConnexion(ETAT.arbre) || ETAT.arbre);
+    REPRISE = null;
+  }
   rendreArbre($("#search").value);
   $("#version").textContent = ETAT.version;
   await preparerDemarrage();
+  // Retour après verrouillage : les vues restées ouvertes sont remesurées.
+  if (SESSIONS.length) activerSession(Math.max(ONGLET_ACTIF, 0));
 }
 
 async function demarrer() {
@@ -3581,6 +3616,8 @@ async function demarrer() {
 }
 
 demarrerInterface();
-initialiserSftp();
+initialiserFichiers();
+initialiserOutils();
+brancherIdentifiants();
 surveillerInactivite();
 demarrer();

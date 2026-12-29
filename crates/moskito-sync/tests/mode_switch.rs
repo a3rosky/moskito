@@ -272,6 +272,14 @@ fn switch_vers_dossier_local_plus_recent_pousse_par_dessus_le_distant() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "contenu neuf");
     assert!(conflict_backups(&dir).is_empty());
     assert_eq!(report.status, SyncStatus::Idle);
+    // Le contenu distant écrasé reste disponible sur ce poste.
+    let copies: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".distant-"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    assert_eq!(copies, vec!["vieux contenu".to_string()]);
 
     remove_dir(&dir);
 }

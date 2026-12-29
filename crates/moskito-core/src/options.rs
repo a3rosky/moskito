@@ -93,6 +93,12 @@ pub struct AppOptions {
     pub sync_server_url: String,
     /// Jeton Bearer du serveur de synchro.
     pub sync_token: String,
+    /// Le même jeton, chiffré par le mot de passe du coffre : c'est lui qui
+    /// est écrit sur le disque.
+    pub sync_token_chiffre: String,
+    /// Vrai quand `sync_token_chiffre` correspond au jeton en mémoire.
+    #[serde(skip)]
+    pub jeton_protege: bool,
     /// Phrase secrète de chiffrement des blobs.
     pub sync_secret: String,
 
@@ -135,6 +141,8 @@ pub struct AppOptions {
     pub inherit_folder_credentials: bool,
     /// Verrouillage après inactivité.
     pub vault_lock_after: String,
+    /// Verrouiller quand la session du poste est verrouillée.
+    pub lock_with_session: bool,
     /// Résolution RDP par défaut.
     pub rdp_default_resolution: String,
     /// Couleurs RDP par défaut.
@@ -198,9 +206,12 @@ impl Default for AppOptions {
             sync_folder: String::new(),
             sync_server_url: String::new(),
             sync_token: String::new(),
+            sync_token_chiffre: String::new(),
+            jeton_protege: false,
             sync_secret: String::new(),
             tour_done: false,
             minimize_to_tray: false,
+            lock_with_session: true,
             auto_save: true,
             auto_save_interval: "2 s".to_string(),
             ui_density: "Confort".to_string(),
@@ -302,7 +313,16 @@ impl AppOptions {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, self.to_json_pretty())
+        let mut ecrites = self.clone();
+        if ecrites.jeton_protege {
+            ecrites.sync_token.clear();
+        }
+        std::fs::write(path, ecrites.to_json_pretty())?;
+        // Un jeton saisi à la main reste en clair jusqu'à l'ouverture du
+        // coffre : lecture réservée au propriétaire.
+        #[cfg(unix)]
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        Ok(())
     }
 
     /// Sérialisation JSON (format identique au .NET : indenté, PascalCase).
@@ -345,6 +365,21 @@ pub fn shorten_path_avec(chemin: &str, maison: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Régression : le fichier, qui porte le jeton de synchro, était lisible
+    /// par les autres comptes du poste.
+    #[cfg(unix)]
+    #[test]
+    fn le_fichier_d_options_n_est_lisible_que_par_son_proprietaire() {
+        use std::os::unix::fs::PermissionsExt;
+        let chemin = std::env::temp_dir().join(format!("moskito-options-{}.json", std::process::id()));
+        std::fs::write(&chemin, "{}").unwrap();
+        std::fs::set_permissions(&chemin, std::fs::Permissions::from_mode(0o664)).unwrap();
+        super::AppOptions::default().save_to(&chemin).unwrap();
+        let mode = std::fs::metadata(&chemin).unwrap().permissions().mode();
+        let _ = std::fs::remove_file(&chemin);
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
     use super::*;
 
     #[test]

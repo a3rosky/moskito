@@ -35,7 +35,14 @@ struct BlobState {
     /// réécriture en place).
     #[serde(rename = "RemoteHash", alias = "remoteHash", default)]
     remote_hash: Option<String>,
+    /// Empreintes des contenus distants déjà vus puis remplacés : l'un d'eux
+    /// qui revient est un retour en arrière.
+    #[serde(rename = "PastHashes", default, skip_serializing_if = "Vec::is_empty")]
+    past_hashes: Vec<String>,
 }
+
+/// Nombre d'anciens contenus reconnus.
+const PAST_HASHES_MAX: usize = 50;
 
 /// Section d'état d'un transport.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -133,14 +140,31 @@ impl SyncStateStore {
         remote_version: u64,
         remote_hash: Option<&str>,
     ) {
+        let mut past_hashes = Vec::new();
+        if let Some(previous) = self.section().blobs.get(name) {
+            past_hashes = previous.past_hashes.clone();
+            past_hashes.extend(previous.remote_hash.clone());
+        }
+        past_hashes.retain(|h| Some(h.as_str()) != remote_hash);
+        let excess = past_hashes.len().saturating_sub(PAST_HASHES_MAX);
+        past_hashes.drain(..excess);
         self.section_mut().blobs.insert(
             name.to_string(),
             BlobState {
+                past_hashes,
                 local_hash: local_hash.map(str::to_string),
                 remote_version,
                 remote_hash: remote_hash.map(str::to_string),
             },
         );
+    }
+
+    /// Vrai si ce contenu distant a déjà été remplacé par un plus récent.
+    pub fn was_replaced(&self, name: &str, remote_hash: &str) -> bool {
+        self.section()
+            .blobs
+            .get(name)
+            .is_some_and(|b| b.past_hashes.iter().any(|h| h == remote_hash))
     }
 
     /// Persiste l'état (écriture atomique). Échec non fatal : l'état sera

@@ -22,7 +22,10 @@ pub mod cles;
 pub mod api;
 pub mod dto;
 pub mod encodage;
+mod fichiers;
+pub mod identifiants;
 mod journal;
+mod memoire;
 pub mod modele;
 pub mod reglages;
 pub mod sauvegarde;
@@ -42,6 +45,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct Instance {
     /// Adresse et port du serveur local.
     pub adresse: std::net::SocketAddr,
+    /// Nom sous lequel ouvrir l'interface.
+    pub hote: &'static str,
     /// Jeton d'accès (à placer dans l'URL de la fenêtre).
     pub jeton: String,
     /// État partagé avec le serveur.
@@ -51,7 +56,7 @@ pub struct Instance {
 impl Instance {
     /// URL de l'interface (avec jeton).
     pub fn url(&self) -> String {
-        format!("http://{}/?token={}", self.adresse, self.jeton)
+        format!("http://{}:{}/?token={}", self.hote, self.adresse.port(), self.jeton)
     }
 
     /// Accès de la fenêtre native à ce qu'elle doit connaître à tout moment.
@@ -76,7 +81,10 @@ pub async fn lancer(chemin_config: Option<std::path::PathBuf>) -> Result<Instanc
     // clé de chiffrement de l'unique blob synchronisé).
     let sync = sync::WorkerSync::nouveau();
     let sessions = sessions::GestionnaireSessions::nouveau();
+    let drapeau = modele.drapeau.clone();
     let etat = Arc::new(modele::Etat {
+        drapeau,
+        fichiers: Default::default(),
         modele: std::sync::Mutex::new(modele),
         sessions,
         sync,
@@ -103,7 +111,7 @@ pub async fn lancer(chemin_config: Option<std::path::PathBuf>) -> Result<Instanc
                     }
                 }
                 if modele.modifie && modele.options.auto_save {
-                    Some(modele.enregistrer())
+                    Some(sans_bloquer(|| modele.enregistrer()))
                 } else {
                     None
                 }
@@ -120,6 +128,7 @@ pub async fn lancer(chemin_config: Option<std::path::PathBuf>) -> Result<Instanc
     let serveur = serveur::demarrer(etat.clone()).await?;
     Ok(Instance {
         adresse: serveur.adresse,
+        hote: serveur.hote,
         jeton: serveur.jeton,
         etat,
     })
@@ -141,9 +150,30 @@ impl Liaison {
         }
     }
 
+    /// La session du poste vient d'être verrouillée : le coffre l'est aussi,
+    /// sauf réglage contraire. Les sessions distantes continuent.
+    pub fn verrouiller_avec_le_poste(&self) {
+        let mut modele = self.0.modele.lock().expect("modèle");
+        if modele.options.lock_with_session {
+            if let Err(erreur) = modele.verrouiller_coffre() {
+                tracing::error!("verrouillage avec le poste : {erreur}");
+            }
+        }
+    }
+
     /// Réglage « Réduire dans la zone de notification ».
     pub fn reduire_en_zone(&self) -> bool {
         self.0.modele.lock().expect("modèle").options.minimize_to_tray
+    }
+}
+
+/// Exécute un calcul lourd (chiffrement du coffre) sans retenir les sessions
+/// servies par le même fil.
+pub(crate) fn sans_bloquer<T>(travail: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(travail),
+        _ => travail(),
     }
 }
 
@@ -161,8 +191,11 @@ mod tests {
     fn url_contient_le_jeton() {
         let instance = Instance {
             adresse: "127.0.0.1:8080".parse().expect("adresse"),
+            hote: "127.0.0.1",
             jeton: "demo".to_string(),
             etat: Arc::new(modele::Etat {
+                drapeau: Default::default(),
+                fichiers: Default::default(),
                 modele: std::sync::Mutex::new(modele::modele_de_test()),
                 sessions: sessions::GestionnaireSessions::nouveau(),
                 sync: sync::WorkerSync::nouveau(),

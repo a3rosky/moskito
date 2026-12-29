@@ -11,3 +11,18 @@ codegen-units = 1
 strip = "symbols"
 # « unwind » : une panique dans une session ne ferme que cette session.
 panic = "unwind"
+
+# La dérivation de clé du coffre est volontairement lourde : sans optimisation,
+# les tests et les compilations de mise au point la rendraient interminable.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3

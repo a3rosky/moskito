@@ -18,6 +18,8 @@ use tokio::net::TcpListener;
 struct Releve {
     term: String,
     recu: Vec<u8>,
+    /// Octets que le serveur a réussi à pousser pendant un déluge.
+    pousse: usize,
 }
 
 #[derive(Clone)]
@@ -124,6 +126,23 @@ impl server::Handler for Serveur {
     async fn shell_request(&mut self, canal: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         session.channel_success(canal)?;
         session.data(canal, &b"pret\r\n"[..])?;
+        let releve = self.releve.clone();
+        if releve.lock().unwrap().term == "deluge" {
+            let mut canaux = self.canaux.lock().unwrap();
+            if let Some(rang) = canaux.iter().position(|c| c.id() == canal) {
+                let flux = canaux.remove(rang);
+                tokio::spawn(async move {
+                    let bloc = vec![b'x'; 32 * 1024];
+                    // 512 Mo au plus, et seulement au rythme où le client lit.
+                    for _ in 0..16 * 1024 {
+                        if flux.data_bytes(bloc.clone()).await.is_err() {
+                            break;
+                        }
+                        releve.lock().unwrap().pousse += bloc.len();
+                    }
+                });
+            }
+        }
         Ok(())
     }
 
@@ -331,7 +350,7 @@ async fn sftp_lister_creer_envoyer_et_relire() {
     let liste = sftp.lister(&neuf).await.expect("liste");
     assert_eq!(liste.len(), 1);
     assert_eq!((liste[0].nom.as_str(), liste[0].dossier, liste[0].taille), ("demo.bin", false, 300_000));
-    assert_eq!(sftp.lire(&format!("{neuf}/demo.bin")).await.expect("lecture"), contenu);
+    assert_eq!(sftp.lire(&format!("{neuf}/demo.bin"), 1_000_000).await.expect("lecture"), contenu);
     let accueil = sftp.dossier("~/", false).await.expect("accueil");
     assert!(accueil.starts_with('/'));
     let _ = std::fs::remove_dir_all(&base);
@@ -371,4 +390,20 @@ async fn une_cle_changee_est_signalee_et_refusee() {
     assert!(cle_refusee(cfg.clone()).await.expect("refus").changee);
     let sftp = Sftp::ouvrir(&cfg).await.map(|_| ()).expect_err("SFTP refusé");
     assert!(matches!(sftp, Echec::Cle(c) if c.changee));
+}
+
+/// Un serveur qui déverse sans fin vers un onglet qui ne lit plus ne remplit pas
+/// la mémoire : la pression remonte jusqu'à lui.
+#[tokio::test]
+async fn un_deluge_non_lu_reste_borne() {
+    let (port, releve) = serveur(None, false).await;
+    let cfg = SessionConfig { term: "deluge".to_string(), ..config(port, "D3mo-P@ss") };
+    let (_session, _rx) = SshSession::connect(cfg);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let avant = releve.lock().unwrap().pousse;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let apres = releve.lock().unwrap().pousse;
+    assert!(avant > 0, "le déluge n'a pas commencé");
+    assert_eq!(avant, apres, "le serveur pousse encore alors que rien n'est lu");
+    assert!(apres < 64 * 1024 * 1024, "{apres} octets retenus");
 }

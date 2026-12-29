@@ -51,6 +51,7 @@ fn main() {
     match runtime.block_on(moskito_webui::lancer(None)) {
         Ok(instance) => {
             let url = instance.url();
+            veille::surveiller(instance.liaison());
             println!("Moskito {} — interface : {url}", moskito_webui::VERSION);
             if !sans_navigateur {
                 #[cfg(feature = "fenetre")]
@@ -72,6 +73,9 @@ fn main() {
         }
     }
 }
+
+/// Verrouillage avec la session du poste.
+mod veille;
 
 /// Fenêtre native (webview) — voir [`fenetre`].
 #[cfg(feature = "fenetre")]

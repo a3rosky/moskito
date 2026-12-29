@@ -36,6 +36,15 @@ pub struct NoeudJson {
     pub domaine: String,
     /// Mot de passe (en mémoire ; jamais écrit en clair dans la configuration).
     pub mot_de_passe: String,
+    /// Nom de l'identifiant du coffre auquel le nœud renvoie (vide sinon).
+    #[serde(default)]
+    pub identifiant: String,
+    /// Vrai si ses identifiants viennent d'un dossier.
+    #[serde(default)]
+    pub herite: bool,
+    /// Ce que les dossiers lui donnent ou lui donneraient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recu: Option<Recu>,
     /// Description.
     pub description: String,
     /// Dossier déplié dans l'arbre.
@@ -67,6 +76,9 @@ impl NoeudJson {
             utilisateur: noeud.username.clone(),
             domaine: noeud.domain.clone(),
             mot_de_passe: noeud.password.clone(),
+            identifiant: crate::identifiants::nom_reference(noeud),
+            herite: false,
+            recu: None,
             description: noeud.descr.clone(),
             deplie: noeud.expanded,
             params: if dossier {
@@ -122,6 +134,17 @@ impl NoeudJson {
     }
 }
 
+/// Identifiants reçus d'un dossier (sans le mot de passe).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Recu {
+    /// Dossier qui les fournit.
+    pub dossier: String,
+    /// Utilisateur.
+    pub utilisateur: String,
+    /// Domaine.
+    pub domaine: String,
+}
+
 /// Applique un libellé de protocole à une connexion. Un libellé inchangé ne
 /// touche à rien : SSH1 et HTTPS ne deviennent pas SSH2 et HTTP.
 pub fn appliquer_protocole(noeud: &mut NodeInfo, libelle: &str) {
@@ -154,6 +177,8 @@ pub struct EtatJson {
     pub mode_stockage: String,
     /// Vrai si le mot de passe est mémorisé sur ce poste (30 jours).
     pub memorise: bool,
+    /// Vrai si le coffre ouvert est au format d'avant la 1.5.3.
+    pub coffre_ancien: bool,
     /// Déverrouillage biométrique disponible (empreinte / Hello).
     pub bio: Option<serde_json::Value>,
     /// Message d'état éventuel (erreur de chargement…).

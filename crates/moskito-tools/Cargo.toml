@@ -1,6 +1,6 @@
 [package]
 name = "moskito-tools"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Outils système Moskito : lanceurs RDP/VNC/HTTP"
 license = "GPL-2.0-or-later"
