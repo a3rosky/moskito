@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Moskito.Views.ConfirmWindow"
+        Title="Confirmation"
+        Width="420" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="18" Spacing="14">
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="Non" Click="OnNo" />
+            <Button Content="Oui" Click="OnYes" IsDefault="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

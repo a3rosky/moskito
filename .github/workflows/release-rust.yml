@@ -1,0 +1,165 @@
+name: Release Rust
+
+# Sur tag v* : build des paquets Rust puis attachement des artefacts à la
+# release GitHub. Voir la checklist de release dans docs/rust-packaging.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-init:
+    name: Créer la release
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Créer la release GitHub (si absente)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#v}"
+          NOTES="$(mktemp)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG déjà créée."
+            exit 0
+          fi
+          cat > "$NOTES" <<EOF
+          Moskito $VERSION (Linux et Windows).
+
+          Artefacts :
+          - moskito-$VERSION-amd64.deb — paquet Debian/Ubuntu (x86_64)
+          - moskito-$VERSION-1.x86_64.rpm — paquet Fedora (x86_64)
+          - moskito-$VERSION-linux-x64.tar.gz — archive Linux (source RPM)
+          - moskito-$VERSION-win-x64.zip — application Windows portable
+          - moskito-$VERSION-win-x64-setup.exe — installateur Windows (Inno Setup)
+
+          Builds et installation : docs/rust-packaging.md.
+          EOF
+          PRERELEASE=""
+          case "$VERSION" in
+            *-*) PRERELEASE="--prerelease" ;;
+          esac
+          gh release create "$TAG" \
+            --title "Moskito $VERSION" \
+            --notes-file "$NOTES" \
+            $PRERELEASE
+
+  linux:
+    name: Paquet Linux (.deb)
+    needs: release-init
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Libérer l'espace disque du runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost || true
+          df -h / | tail -1
+
+      - name: Bibliothèques de rendu (X11/OpenGL, webkit2gtk pour la fenêtre native)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libgl1-mesa-dev libfontconfig1-dev \
+            libwayland-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-linux-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-linux-
+
+      - name: Paquet .deb + rpm Fedora + archive
+        env:
+          MOSKITO_VERSION: ${{ github.ref_name }}
+        run: |
+          export MOSKITO_VERSION="${MOSKITO_VERSION#v}"
+          sudo apt-get install -y rpm || echo "rpm indisponible — variante ignorée"
+          ./packaging/rust/build-linux.sh
+
+      - name: Attacher à la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          FILES=(packaging/dist/*.deb packaging/dist/*.tar.gz)
+          RPM=(packaging/dist/*.rpm)
+          if [ ${#RPM[@]} -gt 0 ]; then FILES+=("${RPM[@]}"); fi
+          gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
+
+  windows:
+    name: Application Windows (.zip)
+    needs: release-init
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-windows-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-windows-
+
+      - name: Archive zip portable
+        shell: pwsh
+        env:
+          MOSKITO_VERSION: ${{ github.ref_name }}
+        run: |
+          $env:MOSKITO_VERSION = $env:MOSKITO_VERSION.TrimStart("v")
+          .\packaging\rust\build-windows.ps1
+
+      - name: Installateur Inno Setup (setup.exe)
+        shell: pwsh
+        env:
+          MOSKITO_VERSION: ${{ github.ref_name }}
+        run: |
+          $env:MOSKITO_VERSION = $env:MOSKITO_VERSION.TrimStart("v")
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            foreach ($d in @("${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6")) {
+              $p = Join-Path $d "ISCC.exe"
+              if (Test-Path $p) { $iscc = $p; break }
+            }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "::error::Inno Setup 6 introuvable — setup.exe non produit"
+            exit 1
+          }
+          & $iscc "/DMyAppVersion=$env:MOSKITO_VERSION" packaging\windows\moskito-rust.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = "packaging\dist\moskito-$env:MOSKITO_VERSION-win-x64-setup.exe"
+          if (-not (Test-Path $setup)) {
+            Write-Error "::error::setup.exe attendu introuvable : $setup"
+            exit 1
+          }
+          Write-Host "SETUP : $setup"
+
+      - name: Attacher à la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload $env:GITHUB_REF_NAME (Get-Item packaging\dist\*.zip).FullName --clobber
+          gh release upload $env:GITHUB_REF_NAME (Get-Item packaging\dist\*-setup.exe).FullName --clobber

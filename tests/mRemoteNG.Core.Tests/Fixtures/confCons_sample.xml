@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Connections Name="Connections" Export="False" EncryptionEngine="AES" BlockCipherMode="GCM" KdfIterations="1000" FullFileEncryption="False" Protected="8LmIO3+MWBY0zTmfjfOEdCGxhTAwnlohb1veTGNZFt6lAYvY2UOzWyjVzkx6V93smpbP0ZOuexN15u7rvwJEjawC" ConfVersion="2.6">
+  <Node Name="Tests" Type="Container" Expanded="True" Descr="" Icon="mRemoteNG" Panel="General" Protocol="RDP" Port="3389">
+    <Node Name="SSH Localhost" Type="Connection" Expanded="False" Descr="sshd local (clé)" Icon="SSH" Panel="General" Username="user" Hostname="127.0.0.1" Protocol="SSH2" Port="22" Password="" />
+    <Node Name="Telnet Local" Type="Connection" Expanded="False" Descr="serveur echo local" Icon="Terminal Server" Panel="General" Hostname="127.0.0.1" Protocol="Telnet" Port="2323" />
+    <Node Name="SSH Distant" Type="Connection" Expanded="False" Descr="hôte distant" Icon="SSH" Panel="General" Username="admin" Hostname="203.0.113.10" Protocol="SSH2" Port="22" />
+  </Node>
+</Connections>

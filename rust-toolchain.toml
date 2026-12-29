@@ -1,0 +1,3 @@
+# Chaîne Rust stable du projet (rustup).
+[toolchain]
+channel = "stable"

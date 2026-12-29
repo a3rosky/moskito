@@ -1,0 +1,50 @@
+# Paquet RPM via nfpm (alternative à rpmbuild, exécutable hors Fedora) :
+#   packaging/rpm/build-rpm.sh
+# Les chemins sont relatifs à la racine du dépôt.
+name: moskito
+arch: amd64
+platform: linux
+version: 0.3.0
+release: 1
+section: net
+priority: optional
+maintainer: Moskito project <moskito@localhost>
+description: |
+  Gestionnaire de connexions distantes multiplateforme (port de mRemoteNG).
+  Protocoles : SSH intégré, RDP (FreeRDP), VNC (TigerVNC), HTTP/HTTPS,
+  Telnet/Rlogin/RAW. Importe les confCons.xml de mRemoteNG v2.5 à 2.9.
+  et les exports CSV (Remote Desktop Manager, RustConn).
+vendor: Moskito project
+homepage: https://mremoteng.org/
+license: GPL-2.0
+
+# Mêmes dépendances que le .deb / la spec : outils externes des protocoles.
+# (nfpm : `depends` devient Requires dans l'en-tête RPM)
+depends:
+  - freerdp
+  - tigervnc
+  - xdg-utils
+
+contents:
+  # Application autonome .NET (self-contained)
+  - src: publish/Moskito/
+    dst: /usr/lib/moskito/
+    type: tree
+  # Lanceur
+  - src: packaging/deb/usr/bin/moskito
+    dst: /usr/bin/moskito
+    file_info:
+      mode: 0755
+  # Entrée de menu + icônes hicolor (identiques au .deb)
+  - src: packaging/deb/usr/share/applications/moskito.desktop
+    dst: /usr/share/applications/moskito.desktop
+  - src: packaging/deb/usr/share/icons/hicolor/48x48/apps/moskito.png
+    dst: /usr/share/icons/hicolor/48x48/apps/moskito.png
+  - src: packaging/deb/usr/share/icons/hicolor/256x256/apps/moskito.png
+    dst: /usr/share/icons/hicolor/256x256/apps/moskito.png
+  - src: LICENSE
+    dst: /usr/share/licenses/moskito/LICENSE
+
+scripts:
+  postinstall: packaging/rpm/postinstall.sh
+  postremove: packaging/rpm/postremove.sh

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Installer .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Compiler (0 erreur / 0 avertissement attendu)
+        run: dotnet build src/Moskito/Moskito.csproj --nologo
+
+      - name: Tests xunit (36)
+        run: dotnet test tests/mRemoteNG.Core.Tests/mRemoteNG.Core.Tests.csproj --nologo
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Installer .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Compiler (win-x64)
+        run: dotnet build src/Moskito/Moskito.csproj --nologo
+
+      - name: Tests xunit
+        run: dotnet test tests/mRemoteNG.Core.Tests/mRemoteNG.Core.Tests.csproj --nologo
+
+      - name: Publier l'application Windows autonome
+        run: dotnet publish src/Moskito/Moskito.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o publish/Moskito-win
+

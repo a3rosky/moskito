@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moskito.Views.BitwardenPickerView"
+             x:CompileBindings="False"
+             MinWidth="460" MinHeight="360">
+
+    <!-- Sélection d'un identifiant depuis le coffre Bitwarden/Vaultwarden (CLI bw) :
+         statut + rafraîchissement, déverrouillage, recherche, liste des items. -->
+    <DockPanel Margin="10">
+
+        <!-- Statut du coffre + rafraîchissement -->
+        <Border DockPanel.Dock="Top" Padding="8" CornerRadius="4"
+                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="RefreshButton" Content="Rafraîchir"
+                        MinWidth="100" Height="30" Click="OnRefreshClick" />
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Margin="0,0,8,0" Text="Détection du coffre Bitwarden…" />
+            </DockPanel>
+        </Border>
+
+        <!-- Zone de déverrouillage (visible seulement si le coffre est verrouillé) -->
+        <Border DockPanel.Dock="Top" x:Name="UnlockPanel" Padding="8" CornerRadius="4"
+                Margin="0,8,0,0" IsVisible="False"
+                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="UnlockButton" Classes="accent"
+                        Content="Déverrouiller" MinWidth="110" Height="30" Click="OnUnlockClick" />
+                <Grid ColumnDefinitions="132,*" Margin="0,0,8,0">
+                    <TextBlock Grid.Column="0" Text="Mot de passe maître" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="MasterPasswordInput" PasswordChar="●"
+                             Height="30" Padding="7,4" KeyDown="OnMasterPasswordKeyDown" />
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <!-- Recherche -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="132,*" Margin="0,8,0,0">
+            <TextBlock Grid.Column="0" Text="Rechercher" VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" x:Name="SearchInput" Height="30" Padding="7,4"
+                     PlaceholderText="Nom, utilisateur ou URI…"
+                     TextChanged="OnSearchTextChanged" />
+        </Grid>
+
+        <!-- Sélection -->
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8"
+                    HorizontalAlignment="Right" Margin="0,10,0,0">
+            <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7"
+                       Text="Double-cliquez sur un élément pour l'utiliser." />
+            <Button x:Name="SelectButton" Classes="accent" Content="Utiliser la sélection"
+                    MinWidth="150" Height="30" IsEnabled="False" Click="OnSelectClick" />
+        </StackPanel>
+
+        <!-- Items du coffre : nom, utilisateur, URI -->
+        <ListBox x:Name="ItemsList" Margin="0,8,0,0"
+                 SelectionChanged="OnSelectionChanged" DoubleTapped="OnItemDoubleTapped">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Spacing="1" Margin="2,3">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Username}" FontSize="12" Opacity="0.75"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Uri}" FontSize="12" Opacity="0.6"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

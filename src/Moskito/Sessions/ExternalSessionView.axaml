@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Moskito.Sessions"
+             x:Class="Moskito.Sessions.ExternalSessionView"
+             x:DataType="vm:ExternalSessionViewModel">
+
+    <DockPanel Margin="8">
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,6,0,0"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding Status}" Opacity="0.8"
+                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button DockPanel.Dock="Right" Content="Fermer la session" Command="{Binding StopCommand}"
+                        IsEnabled="{Binding IsRunning}" Margin="8,0,0,0" />
+                <TextBlock Text="{Binding Executable}" Opacity="0.6" FontSize="12"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <Border Background="#1E1E1E">
+            <ScrollViewer x:Name="LogScroller">
+                <ItemsControl ItemsSource="{Binding Log}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="monospace" FontSize="12"
+                                       Foreground="#DCDCDC" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</UserControl>

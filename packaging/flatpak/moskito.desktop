@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Moskito
+GenericName=Remote Connection Manager
+Comment=Gestionnaire de connexions distantes (SSH, RDP, VNC)
+Exec=moskito
+Icon=moskito
+Terminal=false
+Categories=Network;
+Keywords=ssh;rdp;vnc;remote;mremoteng;
+StartupNotify=true

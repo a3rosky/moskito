@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Moskito</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="theme-clair">
+<div class="app">
+
+  <!-- Barre supérieure -->
+  <div class="topbar">
+    <div class="brand">
+      <img class="logo-img" src="logo.png" alt="Moskito">
+      <b>Moskito</b>
+      <span class="version" id="version"></span>
+    </div>
+    <div class="menu" id="menu">
+      <span data-menu="fichier">Fichier</span>
+      <span data-menu="session">Session</span>
+      <span data-menu="edition">Édition</span>
+      <span data-menu="affichage">Affichage</span>
+      <span data-menu="aide">Aide</span>
+      <div class="dropdown" id="dd-fichier">
+        <div class="item" data-act="Nouvelle connexion"><span>＋ Nouvelle connexion</span><span class="k">Ctrl+N</span></div>
+        <div class="item" data-act="Ouvrir un fichier…"><span>📂 Ouvrir un fichier…</span><span class="k">Ctrl+O</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Enregistrer"><span>💾 Enregistrer</span><span class="k">Ctrl+S</span></div>
+        <div class="item" data-act="Enregistrer sous…"><span>Enregistrer sous…</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Importer des connexions"><span>Importer des connexions…</span></div>
+        <div class="item" data-act="Exporter les connexions"><span>Exporter les connexions…</span></div>
+        <div class="item" data-act="Paramètres"><span>⚙ Paramètres…</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Quitter"><span>Quitter</span><span class="k">Ctrl+Q</span></div>
+      </div>
+      <div class="dropdown" id="dd-session">
+        <div class="item" data-act="Se connecter"><span>▶ Se connecter</span><span class="k">Entrée</span></div>
+        <div class="item" data-act="Déconnecter"><span>⏹ Déconnecter</span></div>
+        <div class="item" data-act="Fichiers (SFTP)"><span>📁 Fichiers (SFTP)…</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Plein écran"><span>⛶ Plein écran</span><span class="k">F11</span></div>
+        <div class="item" data-act="Copier"><span>Copier la sélection</span><span class="k">Ctrl+Maj+C</span></div>
+        <div class="item" data-act="Coller"><span>Coller</span><span class="k">Ctrl+Maj+V</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Envoyer Ctrl+Alt+Suppr"><span>Envoyer Ctrl+Alt+Suppr</span></div>
+      </div>
+      <div class="dropdown" id="dd-edition">
+        <div class="item" data-act="Couper"><span>Couper</span><span class="k">Ctrl+X</span></div>
+        <div class="item" data-act="Copier"><span>Copier</span><span class="k">Ctrl+C</span></div>
+        <div class="item" data-act="Coller"><span>Coller</span><span class="k">Ctrl+V</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Dupliquer"><span>Dupliquer la connexion</span></div>
+        <div class="item" data-act="Renommer"><span>Renommer</span><span class="k">F2</span></div>
+      </div>
+      <div class="dropdown" id="dd-affichage">
+        <div class="item" data-act="Tout déplier"><span>Tout déplier</span></div>
+        <div class="item" data-act="Tout replier"><span>Tout replier</span></div>
+        <div class="sep"></div>
+        <div class="item" data-act="Colonne de gauche"><span>Masquer / afficher la colonne de gauche</span><span class="k">Ctrl+Maj+L</span></div>
+        <div class="item" data-act="Panneau Connexions"><span>☑ Panneau Connexions</span></div>
+        <div class="item" data-act="Panneau Propriétés"><span>☑ Panneau Propriétés</span></div>
+        <div class="item" data-act="Barre de métriques"><span>☑ Barre de métriques</span></div>
+      </div>
+      <div class="dropdown" id="dd-aide">
+        <div class="item" data-act="Guide de démarrage"><span>Guide de démarrage</span></div>
+        <div class="item" data-act="À propos"><span>ℹ À propos de Moskito</span></div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="topicons">
+      <div class="ic" data-act="Paramètres" title="Paramètres">⚙</div>
+      <div class="win-controls">
+        <div class="ic wc" id="btn-min" title="Réduire">—</div>
+        <div class="ic wc" id="btn-fullscreen" title="Mode fenêtre / plein écran">⛶</div>
+        <div class="ic wc close" id="btn-quit" title="Fermer Moskito">✕</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Corps -->
+  <div class="body">
+
+    <!-- Colonne gauche -->
+    <div class="col-left">
+      <div class="panel" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column;">
+        <div class="panel-head"><span class="dot"></span>Connexions<div class="adv-btn" id="btn-add" title="Nouvelle connexion">＋</div></div>
+        <div class="zone-recherche">
+          <input class="search" id="search" placeholder="🔍  Rechercher (nom, hôte, utilisateur)…">
+          <div class="depot-racine" id="depot-racine">⤒ Déposer ici pour placer à la racine</div>
+        </div>
+        <div class="tree" id="tree"></div>
+      </div>
+
+      <div class="split-h" id="split-props" title="Redimensionner"></div>
+
+      <div class="panel props">
+        <div class="panel-head"><span class="dot"></span>Propriétés · <span id="prop-title">user-demo</span><div class="adv-btn" id="adv-btn" title="Propriétés avancées">⚙</div></div>
+        <div class="sect">Connexion</div>
+        <div class="field"><label>Nom</label><input id="f-name" value="user-demo"></div>
+        <div class="field"><label>Type</label><select id="f-proto"></select></div>
+        <div class="field"><label>Hôte / IP</label><input id="f-host" value="127.0.0.1"></div>
+        <div class="field"><label>Port TCP</label><input id="f-port" value="3389"></div>
+        <div class="sect">Identifiants</div>
+        <div class="field"><label>Utilisateur</label><input id="f-user" value="user-demo"></div>
+        <div class="field"><label>Mot de passe</label><input id="f-pass" type="password" value="motdepasse"></div>
+        <div class="field"><label>Domaine</label><input id="f-domain" value=""></div>
+        <div class="props-actions">
+          <div class="btn primary" id="btn-save">Enregistrer</div>
+          <div class="btn ghost" id="btn-reset">Réinitialiser</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="split-v" id="split-left" title="Redimensionner"></div>
+
+    <!-- Zone centrale -->
+    <div class="col-main">
+      <div class="tabs" id="tabs"></div>
+      <div class="session" id="session">
+        <div class="view active" id="view-empty">
+          <div class="empty">
+            <img class="e-logo" src="logo.png" alt="">
+            <b>Aucune session ouverte</b>
+            <span>Double-cliquez sur une connexion pour démarrer une session</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Métriques : bandeau pleine largeur -->
+  <div class="metrics">
+    <div class="chip live"><span class="led"></span> <span id="m-state">Session ouverte</span></div>
+    <div class="chip">Hôte <b id="m-host">127.0.0.1</b></div>
+    <div class="chip">Port <b id="m-port">3389</b></div>
+    <div class="chip">Utilisateur <b id="m-user">user-demo</b></div>
+    <div class="chip acc">Résolution <b id="m-res">1280 × 800</b></div>
+    <div class="chip">Débit <b id="m-debit">0 o/s</b></div>
+    <div class="chip">Durée <b id="m-dur">12 min</b></div>
+    <div class="chip">Chiffrement <b id="m-chiff">TLS</b></div>
+    <div class="sync" id="sync" title="Voir le détail des synchronisations">
+      <span class="led"></span>
+      <b id="sync-etat">Synchronisé</b>
+      <span class="last" id="sync-age">il y a 2 min</span>
+    </div>
+  </div>
+</div>
+
+<!-- Détail des synchronisations -->
+<div class="sync-panel" id="sync-panel">
+  <div class="sp-head">
+    <span class="led"></span>
+    <b id="sync-titre">Synchronisation à jour</b>
+    <div class="sp-actions">
+      <div class="btn ghost" id="sync-pousser" title="Pousser la configuration">↑ Pousser</div>
+      <div class="btn ghost" id="sync-importer" title="Importer l'état distant">↓ Importer</div>
+    </div>
+    <span id="sync-dernier">dernier passage : —</span>
+  </div>
+</div>
+
+
+<!-- Écran Paramètres -->
+<div class="settings" id="settings">
+  <div class="set-top">
+    <img class="logo-img" style="width:22px;height:22px;" src="logo.png" alt="Moskito">
+    <div class="ttl">Paramètres</div>
+    <div class="sub" id="set-sub">Moskito — configuration locale</div>
+    <div class="set-close" id="set-close">✕ Fermer  <span style="color:var(--text-3)">Échap</span></div>
+  </div>
+  <div class="set-body">
+    <div class="set-rail" id="set-rail">
+      <div class="grp">Application</div>
+      <div class="set-item active" data-page="general"><span class="si">⚙</span> Général</div>
+      <div class="set-item" data-page="appearance"><span class="si">🎨</span> Apparence</div>
+      <div class="grp">Connexions</div>
+      <div class="set-item" data-page="connexions"><span class="si">🖧</span> Connexions</div>
+      <div class="set-item" data-page="identifiants"><span class="si">🔑</span> Identifiants</div>
+      <div class="set-item" data-page="protocoles"><span class="si">🔌</span> Protocoles</div>
+      <div class="grp">Données</div>
+      <div class="set-item" data-page="synchro"><span class="si">⟳</span> Synchronisation</div>
+      <div class="set-item" data-page="sauvegarde"><span class="si">💾</span> Sauvegarde</div>
+      <div class="set-item" data-page="avance"><span class="si">⚠</span> Avancé</div>
+    </div>
+
+    <div class="set-main" id="set-main">
+
+      <!-- Général -->
+      <div class="set-page active" data-page="general">
+        <div class="set-h">Général</div>
+        <div class="set-hsub">Comportement de base de l'application au démarrage et à la fermeture.</div>
+        <div class="card">
+          <div class="ctitle">Démarrage</div>
+          <div class="srow">
+            <div class="lbl"><b>Restaurer les onglets ouverts</b><span>Rouvre les sessions actives lors de la dernière fermeture.</span></div>
+            <div class="sw" data-sw data-opt="ReopenTabs"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Réduire dans la zone de notification</b><span>L'application reste active en arrière-plan.</span></div>
+            <div class="sw on" data-sw data-opt="MinimizeToTray"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Enregistrement</div>
+          <div class="srow">
+            <div class="lbl"><b>Enregistrement automatique</b><span>Sauvegarde la configuration à chaque modification.</span></div>
+            <div class="sw on" data-sw data-opt="AutoSave"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Intervalle d'enregistrement</b><span>Délai maximal entre deux sauvegardes automatiques.</span></div>
+            <div class="seg" data-opt="AutoSaveInterval"><div>1 s</div><div class="on">2 s</div><div>5 s</div><div>10 s</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Apparence -->
+      <div class="set-page" data-page="appearance">
+        <div class="set-h">Apparence</div>
+        <div class="set-hsub">Thème, densité et rendu de l'interface.</div>
+        <div class="card">
+          <div class="ctitle">Thème</div>
+          <div class="themes" data-opt="Theme">
+            <div class="theme on" data-theme="clair"><div class="tp light"></div><div class="tn">Marine</div></div>
+            <div class="theme" data-theme="sobre"><div class="tp night"></div><div class="tn">Nuit</div></div>
+            <div class="theme" data-theme="neutre"><div class="tp neutre"></div><div class="tn">Neutre</div></div>
+            <div class="theme" data-theme="gaming"><div class="tp gaming"></div><div class="tn">Gaming Néon</div></div>
+            <div class="theme" data-theme="terminal"><div class="tp matrix"></div><div class="tn">Terminal</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Affichage</div>
+          <div class="srow">
+            <div class="lbl"><b>Densité de l'interface</b></div>
+            <div class="seg" data-opt="UiDensity"><div>Compacte</div><div class="on">Confort</div><div>Aérée</div></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Taille du texte</b></div>
+            <input type="range" class="rng" min="0" max="100" value="58" style="--v:58%" data-opt="UiFontSize">
+            <div style="color:var(--text-2); font-size:11px; min-width:60px;">13 px</div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Effets de lueur (néon)</b><span>Halos lumineux sur les éléments actifs.</span></div>
+            <div class="sw on" data-sw data-opt="NeonGlow"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Animations</b><span>Transitions douces des menus et onglets.</span></div>
+            <div class="sw on" data-sw data-opt="Animations"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Afficher la barre de métriques</b></div>
+            <div class="sw on" data-sw data-opt="ShowMetricsBar"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Connexions -->
+      <div class="set-page" data-page="connexions">
+        <div class="set-h">Connexions</div>
+        <div class="set-hsub">Comportement par défaut des sessions et de l'arbre.</div>
+        <div class="card">
+          <div class="ctitle">Sessions</div>
+          <div class="srow">
+            <div class="lbl"><b>Fermer l'onglet à la fin de la session</b><span>L'onglet se clôture automatiquement quand la session distante se termine (exit, déconnexion).</span></div>
+            <div class="sw on" data-sw data-opt="CloseTabOnSessionEnd"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Confirmer avant de fermer une session active</b></div>
+            <div class="sw on" data-sw data-opt="ConfirmCloseActiveSession"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Ouvrir les connexions en double-clic</b><span>Un simple clic sélectionne, un double-clic connecte.</span></div>
+            <div class="sw on" data-sw data-opt="OpenOnDoubleClick"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Comportement à l'ouverture</b></div>
+            <div class="sel" data-opt="OpenBehavior" data-opts="Nouvel onglet|Onglet courant">Nouvel onglet<span class="car">▼</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Arbre des connexions</div>
+          <div class="srow">
+            <div class="lbl"><b>Afficher les hôtes à droite des noms</b></div>
+            <div class="sw on" data-sw data-opt="ShowTreeHosts"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Afficher les badges de protocole</b></div>
+            <div class="sw on" data-sw data-opt="ShowTreeBadges"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Déplier les dossiers au démarrage</b></div>
+            <div class="sw" data-sw data-opt="ExpandFoldersOnStart"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Identifiants -->
+      <div class="set-page" data-page="identifiants">
+        <div class="set-h">Identifiants</div>
+        <div class="set-hsub">Les connexions et leurs identifiants sont enregistrés dans un seul fichier chiffré.</div>
+        <div class="card">
+          <div class="ctitle">Stockage</div>
+          <div class="srow">
+            <div class="lbl"><b>Emplacement du fichier chiffré</b><span>Vide : dossier de configuration de Moskito. Sans effet en mode Dossier partagé.</span></div>
+            <input class="inp2" value="" placeholder="Emplacement par défaut" data-opt="VaultPath">
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Chiffrement</b><span>AES-256-GCM, clé dérivée du mot de passe (PBKDF2).</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Saisie</div>
+          <div class="srow">
+            <div class="lbl"><b>Mémoriser les identifiants saisis dans les propriétés</b></div>
+            <div class="sw on" data-sw data-opt="RememberCredentials"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Hériter des identifiants du dossier parent</b><span>Héritage multi-niveaux : dossier → sous-dossier → connexion.</span></div>
+            <div class="sw on" data-sw data-opt="InheritFolderCredentials"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Verrouiller après</b></div>
+            <div class="sel" data-opt="VaultLockAfter" data-opts="Jamais|5 min d'inactivité|15 min d'inactivité|30 min d'inactivité">15 min d'inactivité<span class="car">▼</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Protocoles -->
+      <div class="set-page" data-page="protocoles">
+        <div class="set-h">Protocoles</div>
+        <div class="set-hsub">Valeurs par défaut et réglages de chaque protocole.</div>
+        <div class="card">
+          <div class="ctitle">RDP — Bureau à distance</div>
+          <div class="srow">
+            <div class="lbl"><b>Résolution</b><span>Affichage RDP des nouvelles connexions.</span></div>
+            <div class="sel" data-opt="RdpDefaultResolution" data-opts="Ajuster à la fenêtre|1024 × 768|1280 × 800|1920 × 1080">Ajuster à la fenêtre<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Qualité des couleurs</b></div>
+            <div class="sel" data-opt="RdpDefaultColors" data-opts="15 bits|16 bits|24 bits|32 bits">32 bits<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Redimensionnement dynamique</b><span>Adopte la taille appliquée par le serveur.</span></div>
+            <div class="sw on" data-sw data-opt="RdpDynamicResize"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Presse-papiers partagé</b><span>Texte copié d'un poste, collé sur l'autre. Modifiable par connexion.</span></div>
+            <div class="sw on" data-sw data-opt="RdpClipboard"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Son du poste distant</b><span>Joué sur ce poste. Modifiable par connexion.</span></div>
+            <div class="sw" data-sw data-opt="RdpAudio"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">SSH — Terminal sécurisé</div>
+          <div class="srow">
+            <div class="lbl"><b>Police du terminal</b></div>
+            <div class="sel" data-opt="SshFont" data-opts="DejaVu Sans Mono 12 px|DejaVu Sans Mono 13 px|DejaVu Sans Mono 15 px">DejaVu Sans Mono 13 px<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Palette du terminal</b></div>
+            <div class="sel" data-opt="SshPalette" data-opts="Vert sur noir|Gris sur noir|Blanc sur noir|Solarisé">Vert sur noir<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Conserver les sessions (keep-alive)</b></div>
+            <div class="sw on" data-sw data-opt="SshKeepAlive"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Synchronisation -->
+      <div class="set-page" data-page="synchro">
+        <div class="set-h">Synchronisation</div>
+        <div class="set-hsub">Partage de la configuration entre vos machines — les fichiers locaux font foi, tout ce qui transite est chiffré.</div>
+        <div class="card">
+          <div class="ctitle">Mode</div>
+          <div class="srow">
+            <div class="lbl"><b>Mode de synchronisation</b></div>
+            <div class="seg" data-opt="SyncMode" data-valeurs="Off|Folder|Server"><div>Désactivé</div><div class="on">Dossier partagé</div><div>Serveur Moskito</div></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Dossier partagé</b><span>Drive, Nextcloud, Syncthing… les fichiers .blob y sont déposés.</span></div>
+            <input class="inp2" value="~/Partage/Moskito" data-opt="SyncFolder">
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Chiffrement</b><span>Vos connexions et identifiants sont chiffrés avec le mot de passe du coffre — rien de lisible ne transite ni ne se stocke.</span></div>
+            <div class="sel" style="pointer-events:none">Mot de passe du coffre<span class="car">🔒</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Fonctionnement</div>
+          <div class="srow">
+            <div class="lbl"><b>Synchronisation automatique</b><span>Envoi à chaque enregistrement, puis surveillance continue.</span></div>
+            <div class="sw on" data-sw data-opt="SyncAuto"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Importer l'état distant au démarrage</b></div>
+            <div class="sw on" data-sw data-opt="SyncImportOnStart"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Conserver un backup en cas de conflit</b><span>Le fichier écrasé est sauvé en *.conflict-date — jamais de perte.</span></div>
+            <div class="sw on" data-sw data-opt="SyncKeepConflictBackup"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Fréquence de vérification</b></div>
+            <div class="sel" data-opt="SyncCheckFrequency" data-opts="Toutes les 15 s|Toutes les 30 s|Toutes les 60 s|Toutes les 5 min">Toutes les 30 s<span class="car">▼</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sauvegarde -->
+      <div class="set-page" data-page="sauvegarde">
+        <div class="set-h">Sauvegarde</div>
+        <div class="set-hsub">Copies de sécurité automatiques de la configuration.</div>
+        <div class="card">
+          <div class="ctitle">Copies automatiques</div>
+          <div class="srow">
+            <div class="lbl"><b>Effectuer une sauvegarde à chaque enregistrement</b></div>
+            <div class="sw on" data-sw data-opt="BackupOnSave"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Nombre de copies conservées</b></div>
+            <div class="sel" data-opt="BackupCount" data-opts="5 copies|10 copies|20 copies|50 copies">10 copies<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Dossier des sauvegardes</b></div>
+            <input class="inp2" value="" placeholder="Dossier « Backups » à côté du coffre" data-opt="BackupFolder">
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Import / Export</div>
+          <div class="srow">
+            <div class="lbl"><b>Exporter les connexions</b><span>Fichier confCons.xml : chiffré avec les mots de passe, ou lisible sans aucun.</span></div>
+            <div class="btn ghost" style="margin:0; padding:8px 16px;" data-action="exporter">Exporter…</div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Importer des connexions</b><span>Fichier CSV ou confCons.xml, ajouté à l'existant.</span></div>
+            <div class="btn ghost" style="margin:0; padding:8px 16px;" data-action="importer">Importer…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Avancé -->
+      <div class="set-page" data-page="avance">
+        <div class="set-h">Avancé</div>
+        <div class="set-hsub">Options de diagnostic et de maintenance — à manipuler avec précaution.</div>
+        <div class="card">
+          <div class="ctitle">Diagnostic</div>
+          <div class="srow">
+            <div class="lbl"><b>Journal de débogage</b><span>Événements de Moskito dans moskito.log, dans son dossier de configuration.</span></div>
+            <div class="sw" data-sw data-opt="DebugLog"></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Niveau de journalisation</b></div>
+            <div class="sel" data-opt="LogLevel" data-opts="Erreur|Avertissement|Information|Débogage">Information<span class="car">▼</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Redirection des journaux RDP/SSH vers fichier</b><span>Messages des moteurs de connexion, dans le même fichier.</span></div>
+            <div class="sw" data-sw data-opt="RedirectLogs"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Maintenance</div>
+          <div class="srow">
+            <div class="lbl"><b>Réinitialiser les réglages</b><span>Restaure les valeurs d'usine — les connexions sont conservées.</span></div>
+            <div class="btn ghost" style="margin:0; padding:8px 16px;" data-action="reinitialiser">Réinitialiser…</div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Vider le cache de synchronisation</b></div>
+            <div class="btn ghost" style="margin:0; padding:8px 16px;" data-action="vider-cache">Vider</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div class="set-foot">
+    <div class="note">Les modifications prennent effet avec « Appliquer ».</div>
+    <div style="margin-left:auto; display:flex; gap:10px;">
+      <div class="btn ghost" id="set-cancel" style="margin:0; padding:8px 22px;">Fermer</div>
+      <div class="btn primary" id="set-ok" style="margin:0; padding:8px 22px;">Appliquer</div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Propriétés avancées -->
+<div class="adv" id="adv">
+  <div class="adv-top">
+    <span class="badge b-rdp" id="adv-badge">RDP</span>
+    <div>
+      <div class="ttl" id="adv-title">Propriétés avancées</div>
+      <div class="sub" id="adv-sub"></div>
+    </div>
+    <div class="adv-close" id="adv-close">✕ Fermer  <span style="color:var(--text-3)">Échap</span></div>
+  </div>
+  <div class="adv-body">
+    <div class="adv-rail" id="adv-rail"></div>
+    <div class="adv-main" id="adv-main"></div>
+  </div>
+  <div class="set-foot">
+    <div class="note">Ces paramètres remplacent ceux hérités du dossier parent.</div>
+    <div style="margin-left:auto; display:flex; gap:10px;">
+      <div class="btn ghost" id="adv-cancel" style="margin:0; padding:8px 22px;">Annuler</div>
+      <div class="btn primary" id="adv-ok" style="margin:0; padding:8px 22px;">Appliquer</div>
+    </div>
+  </div>
+</div>
+
+
+<div class="bord bord-n" data-bord="n"></div>
+<div class="bord bord-s" data-bord="s"></div>
+<div class="bord bord-e" data-bord="e"></div>
+<div class="bord bord-o" data-bord="o"></div>
+<div class="bord bord-ne" data-bord="ne"></div>
+<div class="bord bord-no" data-bord="no"></div>
+<div class="bord bord-se" data-bord="se"></div>
+<div class="bord bord-so" data-bord="so"></div>
+
+<!-- Déverrouillage du coffre -->
+<div class="verrou" id="verrou">
+  <div class="verrou-boite">
+    <img src="logo.png" alt="" style="width:64px; height:64px; filter:drop-shadow(0 0 18px rgba(0,217,255,.5));">
+    <b>Coffre Moskito</b>
+    <span id="verrou-texte">Entrez le mot de passe du coffre pour accéder à vos connexions et identifiants.</span>
+    <input class="verrou-mdp" id="verrou-mdp" type="password" placeholder="Mot de passe du coffre" autocomplete="current-password">
+    <div class="btn primary" id="verrou-bio" style="display:none; margin:2px 0 0; padding:11px 0; width:100%;">🔑 Empreinte / Windows Hello</div>
+    <div class="verrou-err" id="verrou-err"></div>
+    <div class="btn primary" id="verrou-ok" style="margin:2px 0 0; padding:11px 0; width:100%;">Déverrouiller</div>
+    <label class="verrou-souv"><input type="checkbox" id="verrou-souvenir" checked> Se souvenir du mot de passe sur ce poste (30 jours)</label>
+    <label class="verrou-souv" id="verrou-bio-lbl" style="display:none;"><input type="checkbox" id="verrou-bio-activer"> Se souvenir avec l'empreinte / Windows Hello</label>
+    <div class="verrou-note" id="verrou-note"></div>
+    <div class="verrou-oublier" id="verrou-oublier">Le mot de passe est mémorisé sur ce poste — <a href="#" id="verrou-oublier-lien">l'oublier</a></div>
+  </div>
+</div>
+
+<!-- Fermeture du programme -->
+<div class="quit-screen" id="quit-screen">
+  <img src="logo.png" alt="" style="width:84px; height:84px; opacity:.7; filter:drop-shadow(0 0 18px rgba(0,217,255,.5));">
+  <b>Moskito est fermé</b>
+  <span>À bientôt — toutes vos données ont été enregistrées</span>
+  <div class="btn primary demo-only" id="btn-relaunch" style="margin:6px 0 0; padding:11px 28px;">Relancer la démo</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="modal-title">Fermer la session</h3>
+    <p id="modal-text">La session est active. La fermer maintenant ?</p>
+    <div class="btns">
+      <div class="btn ghost" id="modal-no">Non</div>
+      <div class="btn primary" id="modal-yes">Oui</div>
+    </div>
+  </div>
+</div>
+
+<!-- Transfert de fichiers (SFTP) -->
+<div class="modal" id="sftp">
+  <div class="box sftp-boite">
+    <h3 id="sftp-titre">Fichiers</h3>
+    <p id="sftp-chemin"></p>
+    <div id="sftp-liste"></div>
+    <p id="sftp-etat"></p>
+    <div class="btns">
+      <div class="btn ghost" id="sftp-parent">Dossier parent</div>
+      <div class="btn ghost" id="sftp-dossier">Nouveau dossier</div>
+      <div class="btn ghost" id="sftp-envoyer">Envoyer un fichier…</div>
+      <div class="btn primary" id="sftp-fermer">Fermer</div>
+    </div>
+  </div>
+</div>
+
+<!-- Gabarits de démonstration (mode hors serveur) -->
+<template id="tpl-rdp-demo">
+        <div class="view">
+          <div class="desktop">
+            <div class="win" title="Fenêtre distante">
+              <div class="win-bar"><i></i><i></i><i></i></div>
+              <div class="win-body">
+                <div class="ln w1"></div>
+                <div class="ln w2"></div>
+                <div class="ln w3"></div>
+                <div class="win-card"></div>
+              </div>
+            </div>
+            <div class="cursor"></div>
+            <div class="taskbar">
+              <div class="tb start"></div>
+              <div class="tb"></div><div class="tb"></div><div class="tb"></div>
+              <div class="clock">12:00</div>
+            </div>
+          </div>
+        </div>
+</template>
+<template id="tpl-ssh-demo">
+        <div class="view">
+          <div class="term">
+            <div><span class="d">Linux demo-serveur 6.1.0 #1 SMP x86_64</span></div>
+            <div><span class="d">Dernière connexion : aujourd'hui à 09:12:46</span></div>
+            <div>&nbsp;</div>
+            <div><span class="p">user-demo@demo-serveur</span><span class="d">:</span><span class="c">~</span><span class="d">$</span> uptime</div>
+            <div><span class="d"> 09:15:02 up 12 days,  4:18,  2 users,  load average: 0,08 0,12 0,09</span></div>
+            <div class="term-lines"></div>
+            <div><span class="p">user-demo@demo-serveur</span><span class="d">:</span><span class="c">~</span><span class="d">$</span> <span class="term-line"></span><span class="cur"></span></div>
+          </div>
+        </div>
+</template>
+
+  <script src="app.js"></script>
+</body>
+</html>

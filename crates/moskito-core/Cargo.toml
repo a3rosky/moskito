@@ -1,0 +1,29 @@
+[package]
+name = "moskito-core"
+version = "1.5.2"
+edition = "2021"
+description = "Noyau portable Moskito : modèle de connexions, confCons.xml mRemoteNG, coffre chiffré, import CSV"
+license = "GPL-2.0"
+publish = false
+
+[dependencies]
+# Crypto : AES-GCM (format mRemoteNG « moderne ») + legacy AES-CBC/MD5 (v2.5)
+aes-gcm = "0.10"
+cbc = { version = "0.1", features = ["alloc"] }
+aes = "0.8"
+md-5 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+hmac = "0.12"
+sha1 = "0.10"
+rand = "0.8"
+base64 = "0.22"
+# XML confCons.xml
+quick-xml = "0.36"
+# Coffre : JSON (même forme que VaultService.cs / Newtonsoft)
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Import CSV : repli encodage Windows-1252
+encoding_rs = "0.8"
+# Identifiants de nœuds (format Guid .NET)
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"

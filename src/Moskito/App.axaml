@@ -1,0 +1,415 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moskito.App"
+             xmlns:local="using:Moskito"
+             RequestedThemeVariant="Default">
+
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+
+    <!-- ================================================================
+         Design system « moderne pro » — accent mRemoteNG #007ACC.
+         On ne redéfinit que des BRUSHES (types sûrs) : les états
+         hover/focus/pressed du thème Fluent restent intacts.
+         ================================================================ -->
+    <Application.Resources>
+
+        <!-- ===== Palette ===== -->
+        <SolidColorBrush x:Key="AppBackground">#F2F3F5</SolidColorBrush>
+        <SolidColorBrush x:Key="SurfaceBrush">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="BarBrush">#F5F6F8</SolidColorBrush>
+        <SolidColorBrush x:Key="PanelBorderBrush">#D8DCE3</SolidColorBrush>
+        <SolidColorBrush x:Key="TextPrimaryBrush">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TextSecondaryBrush">#6B7280</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentBrush">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentHoverBrush">#0069B8</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentSoftBrush">#E8F1FA</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentSoftPressedBrush">#D3E7F7</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeBackgroundBrush">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ListBackgroundBrush">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="SelectionBrush">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="EnvBrush">#F2F3F5</SolidColorBrush>
+
+        <!-- ===== Boutons (blancs, nets) ===== -->
+        <SolidColorBrush x:Key="ButtonBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBorderBrush">#C9CFD9</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonForeground">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver">#F0F5FA</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver">#9FC3E6</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBackgroundPressed">#DCEBF9</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed">#6FAFDF</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonForegroundPressed">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBackgroundDisabled">#F5F6F8</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonBorderBrushDisabled">#E3E6EB</SolidColorBrush>
+        <SolidColorBrush x:Key="ButtonForegroundDisabled">#A6ADB8</SolidColorBrush>
+
+        <!-- ===== Bouton d'accord (Classes="accent") ===== -->
+        <SolidColorBrush x:Key="AccentButtonBackground">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBorderBrush">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonForeground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver">#0069B8</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver">#0069B8</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonForegroundPointerOver">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBackgroundPressed">#005B96</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBorderBrushPressed">#005B96</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonForegroundPressed">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBackgroundDisabled">#BBD7EE</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled">#BBD7EE</SolidColorBrush>
+        <SolidColorBrush x:Key="AccentButtonForegroundDisabled">#F3F7FA</SolidColorBrush>
+
+        <!-- ===== Champs de texte ===== -->
+        <SolidColorBrush x:Key="TextControlBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBackgroundFocused">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBackgroundDisabled">#F5F6F8</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBorderBrush">#C9CFD9</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver">#9AA3B2</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlBorderBrushDisabled">#E3E6EB</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlForeground">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlForegroundDisabled">#A6ADB8</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlForegroundFocused">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlForegroundPointerOver">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlPlaceholderForeground">#9AA3AF</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlButtonBackground">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlButtonBackgroundPointerOver">#E8F1FA</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlButtonBackgroundPressed">#D3E7F7</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlButtonForeground">#6B7280</SolidColorBrush>
+        <SolidColorBrush x:Key="TextControlButtonForegroundPointerOver">#1B1F27</SolidColorBrush>
+
+        <!-- ===== Listes déroulantes ===== -->
+        <SolidColorBrush x:Key="ComboBoxBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBackgroundUnfocused">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBackgroundDisabled">#F5F6F8</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBorderBrush">#C9CFD9</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#9AA3B2</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBorderBrushPressed">#9AA3B2</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled">#E3E6EB</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBackgroundBorderBrushFocused">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxBackgroundBorderBrushUnfocused">#C9CFD9</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxForeground">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxForegroundDisabled">#A6ADB8</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxDropDownBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#E1E4EA</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground">#6B7280</SolidColorBrush>
+        <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground">#9AA3AF</SolidColorBrush>
+
+        <!-- ===== Cases à cocher : bullet accent + coche blanche.
+             ATTENTION : le thème Fluent peint le fond de TOUTE la ligne avec
+             CheckBoxBackgroundChecked quand la case est cochée — il doit rester
+             Transparent (sinon le libellé se retrouve sur un bandeau bleu). ===== -->
+        <SolidColorBrush x:Key="CheckBoxBackgroundUnchecked">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundUncheckedPointerOver">#F0F5FA</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundUncheckedPressed">#DCEBF9</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundUncheckedDisabled">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushUnchecked">#8C95A4</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushUncheckedPointerOver">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushUncheckedPressed">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushUncheckedDisabled">#D5D9E0</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundChecked">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundCheckedPointerOver">#F0F5FA</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundCheckedPressed">#DCEBF9</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBackgroundCheckedDisabled">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushChecked">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushCheckedPointerOver">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushCheckedPressed">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxBorderBrushCheckedDisabled">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver">#0069B8</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed">#005B96</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedDisabled">#BBD7EE</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedDisabled">#F3F7FA</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxForegroundUnchecked">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="CheckBoxForegroundChecked">#1B1F27</SolidColorBrush>
+
+        <!-- ===== Arbre de connexions (sélection bleue + texte blanc — fix « fantôme ») ===== -->
+        <SolidColorBrush x:Key="TreeViewItemBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver">#F0F5FA</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundPressed">#DCEBF9</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundSelected">#007ACC</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPointerOver">#0069B8</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedPressed">#005B96</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundDisabled">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBackgroundSelectedDisabled">#BBD7EE</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForeground">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundPointerOver">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundPressed">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundSelected">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundSelectedPointerOver">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundSelectedPressed">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundDisabled">#A6ADB8</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemForegroundSelectedDisabled">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrush">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushPointerOver">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushPressed">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushSelected">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushSelectedPointerOver">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushSelectedPressed">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushDisabled">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="TreeViewItemBorderBrushSelectedDisabled">Transparent</SolidColorBrush>
+
+        <!-- ===== Menus contextuels ===== -->
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBackground">#FFFFFF</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush">#E1E4EA</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemForeground">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemBackground">Transparent</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver">#E8F1FA</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed">#D3E7F7</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemForegroundPointerOver">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemForegroundPressed">#1B1F27</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemForegroundDisabled">#A6ADB8</SolidColorBrush>
+        <SolidColorBrush x:Key="MenuFlyoutItemBackgroundDisabled">Transparent</SolidColorBrush>
+
+        <!-- ===== Onglets ===== -->
+        <SolidColorBrush x:Key="TabControlBackground">#F2F3F5</SolidColorBrush>
+
+        <ControlTheme x:Key="FlatIconButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="2,0" />
+            <Setter Property="MinWidth" Value="22" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="PART_Border"
+                            Background="{TemplateBinding Background}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_Border">
+                <Setter Property="Background" Value="#40000000" />
+            </Style>
+            <Style Selector="^:pressed /template/ Border#PART_Border">
+                <Setter Property="Background" Value="#66000000" />
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.45" />
+            </Style>
+        </ControlTheme>
+
+        <!-- ===== Bouton de barre d'outils : 26 px, survol bleu clair, appui accent ===== -->
+        <ControlTheme x:Key="ToolButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="MinWidth" Value="26" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="PART_Border"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_Border">
+                <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                <Setter Property="BorderBrush" Value="#9FC3E6" />
+            </Style>
+            <Style Selector="^:pressed /template/ Border#PART_Border">
+                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+            </Style>
+            <Style Selector="^:pressed /template/ ContentPresenter">
+                <Setter Property="Foreground" Value="White" />
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.45" />
+            </Style>
+        </ControlTheme>
+
+        <!-- ===== Onglet de session :30 px, actif blanc + soulignement 4 px #007ACC ===== -->
+        <ControlTheme x:Key="DocumentTabItem" TargetType="TabItem">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinWidth" Value="48" />
+            <Setter Property="MaxWidth" Value="260" />
+            <Setter Property="Padding" Value="10,0,6,0" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1,1,1,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid Background="Transparent">
+                        <Border x:Name="PART_Border"
+                                Margin="{TemplateBinding Margin}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6,6,0,0">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Content="{TemplateBinding Header}"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}" />
+                        </Border>
+                        <Border x:Name="PART_Underline"
+                                Height="4"
+                                VerticalAlignment="Bottom"
+                                Margin="4,0,4,0"
+                                CornerRadius="2,2,0,0"
+                                Background="{StaticResource AccentBrush}"
+                                IsVisible="False" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_Border">
+                <Setter Property="Background" Value="#E8F1FA" />
+            </Style>
+            <Style Selector="^:selected /template/ Border#PART_Border">
+                <Setter Property="Background" Value="White" />
+                <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1,1,1,0" />
+            </Style>
+            <Style Selector="^:selected">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style Selector="^:selected /template/ Border#PART_Underline">
+                <Setter Property="IsVisible" Value="True" />
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.5" />
+            </Style>
+        </ControlTheme>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <!-- ===== Typographie globale : Inter 13 px ===== -->
+        <Style Selector="Window">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontFamily" Value="Inter" />
+            <Setter Property="Background" Value="{StaticResource AppBackground}" />
+        </Style>
+        <Style Selector="ToolTip">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontFamily" Value="Inter" />
+        </Style>
+
+        <!-- ===== Barre de menus ===== -->
+        <Style Selector="Menu">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Background" Value="{StaticResource BarBrush}" />
+        </Style>
+        <Style Selector="Menu > MenuItem">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="10,4" />
+        </Style>
+        <Style Selector="MenuItem">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="8,4" />
+        </Style>
+
+        <!-- ===== Boutons : hauteur et typographie uniformes ===== -->
+        <Style Selector="Button">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <!-- ===== Champs : hauteur uniforme, texte 13 ===== -->
+        <Style Selector="TextBox">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="7,4" />
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="NumericUpDown">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+
+        <!-- ===== Barres de titre de panneau (bleues, 26 px) ===== -->
+        <Style Selector="Border.PanelCaption">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="8,0,4,0" />
+        </Style>
+        <Style Selector="Border.PanelCaption TextBlock">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- ===== Arbre : lignes 24 px, texte 13 ===== -->
+        <Style Selector="TreeView">
+            <Setter Property="Background" Value="{StaticResource TreeBackgroundBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Setter Property="Padding" Value="2,2" />
+        </Style>
+        <Style Selector="TreeViewItem">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="2,1" />
+            <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="TreeViewItem /template/ ToggleButton#PART_ExpandCollapseChevron">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+        </Style>
+        <Style Selector="TreeViewItem TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- ===== Séparateurs de zone / splitters : survol accent ===== -->
+        <Style Selector="GridSplitter">
+            <Setter Property="Background" Value="{StaticResource PanelBorderBrush}" />
+        </Style>
+        <Style Selector="GridSplitter:pointerover">
+            <Setter Property="Background" Value="{StaticResource AccentSoftPressedBrush}" />
+        </Style>
+
+        <!-- ===== Barre d'état ===== -->
+        <Style Selector="Border.StatusStrip">
+            <Setter Property="Background" Value="{StaticResource BarBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}" />
+        </Style>
+
+        <!-- ===== Boutons d'icône plats (caption ✕, ✕ d'onglet) ===== -->
+    </Application.Styles>
+</Application>

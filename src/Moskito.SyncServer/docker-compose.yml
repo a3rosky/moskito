@@ -1,0 +1,24 @@
+# Serveur de synchro Moskito — déploiement Docker de démonstration.
+#
+# 1. Créer un fichier .env à côté de ce fichier :
+#        MOSKITO_SYNC_TOKEN=<jeton fort>      # openssl rand -hex 32
+# 2. docker compose up -d
+# 3. Côté client Moskito : Paramètres → Synchro → mode « Serveur Moskito »,
+#    URL http://<hôte>:5210 et le même jeton.
+#
+# Les blobs chiffrés sont conservés dans le volume « moskito-sync-data ».
+services:
+  moskito-sync:
+    build: .
+    image: moskito-sync:latest
+    restart: unless-stopped
+    ports:
+      - "5210:5210"
+    environment:
+      # Jeton Bearer exigé sur /api/* — obligatoire, jamais codé en dur ici.
+      MOSKITO_SYNC_TOKEN: ${MOSKITO_SYNC_TOKEN:?Définir MOSKITO_SYNC_TOKEN dans .env}
+    volumes:
+      - moskito-sync-data:/data
+
+volumes:
+  moskito-sync-data:

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>mRemoteNG.Core.Tests</RootNamespace>
+    <AssemblyName>mRemoteNG.Core.Tests</AssemblyName>
+    <!-- Le noyau est marqué [SupportedOSPlatform("windows")] par l'upstream ; sur Linux
+         ces attributs ne reflètent plus la réalité (shims portables) -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/mRemoteNG.Core/mRemoteNG.Core.csproj" />
+    <ProjectReference Include="../../src/Moskito/Moskito.csproj" />
+    <ProjectReference Include="../../src/Moskito.SyncServer/Moskito.SyncServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Les tests du serveur de synchro utilisent l'hôte Minimal API (Kestrel en mémoire) -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fixtures de fichiers de connexions réels (copiés depuis les tests amont) -->
+    <None Include="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

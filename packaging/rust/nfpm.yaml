@@ -1,0 +1,45 @@
+# Paquet RPM via nfpm (alternative à rpmbuild, exécutable hors Fedora) :
+#   ./packaging/rust/build-linux.sh   (détecte rpmbuild puis nfpm)
+# @VERSION@ et @ARCH@ sont remplacés par le script (sed) dans
+# publish/nfpm-rust.yaml avant l'appel à nfpm — ne pas utiliser ce fichier
+# tel quel avec nfpm.
+name: moskito
+arch: @ARCH@
+platform: linux
+version: "@VERSION@"
+release: 1
+section: net
+priority: optional
+maintainer: Moskito project <moskito@localhost>
+description: |
+  Gestionnaire de connexions distantes multiplateforme (port de mRemoteNG).
+  Interface web locale (127.0.0.1, fenêtre native). Protocoles : SSH et Telnet
+  intégrés, RDP embarqué, HTTP/HTTPS. Importe les confCons.xml de mRemoteNG
+  v2.5 à v2.9 et les exports CSV.
+vendor: Moskito project
+homepage: https://mremoteng.org/
+license: GPL-2.0
+
+# Sinon nfpm écrit le nom de la machine de construction dans l'en-tête.
+rpm:
+  buildhost: localhost
+
+# Mêmes dépendances que la spec : outils externes des protocoles.
+# (nfpm : `depends` devient Requires dans l'en-tête RPM)
+depends:
+  - libwebkit2gtk-4.1-0
+  - libgtk-3-0
+  - xdg-utils
+
+contents:
+  # Arborescence finale produite par build-linux.sh (usr/lib/moskito/Moskito,
+  # usr/bin/moskito, entrée de menu, icônes hicolor)
+  - src: publish/moskito-@VERSION@/
+    dst: /
+    type: tree
+  - src: LICENSE
+    dst: /usr/share/licenses/moskito/LICENSE
+
+scripts:
+  postinstall: packaging/rust/files/DEBIAN/postinst
+  postremove: packaging/rust/files/DEBIAN/postrm

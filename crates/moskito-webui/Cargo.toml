@@ -1,0 +1,30 @@
+[package]
+name = "moskito-webui"
+version = "1.5.2"
+edition = "2021"
+description = "Interface web de Moskito : serveur local, API REST/WebSocket et UI embarquée."
+license = "GPL-2.0"
+
+# Moteur web de Moskito 1.2 : l'interface est une page web servie en local
+# (127.0.0.1, port aléatoire, jeton d'accès) et ouverte dans une fenêtre
+# native ou le navigateur. Aucune donnée ne sort de la machine.
+
+[dependencies]
+moskito-core = { path = "../moskito-core" }
+moskito-net = { path = "../moskito-net" }
+moskito-rdp = { path = "../moskito-rdp" }
+moskito-sync = { path = "../moskito-sync" }
+moskito-terminal = { path = "../moskito-terminal" }
+
+# Journal de débogage.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-log = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }
