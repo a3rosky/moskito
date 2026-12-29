@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Moskito.SyncServer</AssemblyName>
+    <RootNamespace>Moskito.SyncServer</RootNamespace>
+    <Product>Moskito SyncServer</Product>
+    <AssemblyTitle>Moskito SyncServer</AssemblyTitle>
+    <!-- Petit daemon : aucune dépendance de culture nécessaire -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

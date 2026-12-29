@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Fond : carré arrondi, dégradé bleu nuit -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="80%">
+      <stop offset="0%" stop-color="#1f3b57"/>
+      <stop offset="100%" stop-color="#0d1b2a"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+
+  <!-- Arcs Wi-Fi (signal « connecté ») au-dessus de la tête -->
+  <g fill="none" stroke="#3ddc97" stroke-linecap="round">
+    <path d="M 150 78 A 34 34 0 0 1 196 62" stroke-width="9" opacity="0.95"/>
+    <path d="M 138 60 A 54 54 0 0 1 208 36" stroke-width="8" opacity="0.65"/>
+    <path d="M 126 42 A 74 74 0 0 1 220 12" stroke-width="7" opacity="0.35"/>
+  </g>
+  <circle cx="158" cy="92" r="7" fill="#3ddc97"/>
+
+  <!-- Ailes (translucides) -->
+  <g fill="#9ad9ff" opacity="0.45">
+    <ellipse cx="96" cy="96" rx="44" ry="15" transform="rotate(-32 96 96)"/>
+    <ellipse cx="128" cy="118" rx="40" ry="13" transform="rotate(24 128 118)"/>
+  </g>
+
+  <!-- Pattes (fines, sinueuses) -->
+  <g fill="none" stroke="#7fd4ff" stroke-width="6" stroke-linecap="round" opacity="0.9">
+    <path d="M 96 140 Q 66 158 48 196"/>
+    <path d="M 104 152 Q 96 196 74 224"/>
+    <path d="M 138 150 Q 156 194 150 232"/>
+    <path d="M 148 138 Q 182 164 208 192"/>
+  </g>
+
+  <!-- Abdomen (segmenté, incliné) -->
+  <g transform="rotate(38 140 150)">
+    <rect x="118" y="140" width="82" height="34" rx="17" fill="#2e86c1"/>
+    <g stroke="#0d1b2a" stroke-width="4" opacity="0.55">
+      <line x1="140" y1="143" x2="140" y2="171"/>
+      <line x1="158" y1="143" x2="158" y2="171"/>
+      <line x1="176" y1="145" x2="176" y2="169"/>
+    </g>
+  </g>
+
+  <!-- Thorax -->
+  <ellipse cx="112" cy="132" rx="30" ry="26" fill="#2e86c1"/>
+  <ellipse cx="112" cy="128" rx="20" ry="15" fill="#4aa3d8" opacity="0.7"/>
+
+  <!-- Tête + yeux + proboscis -->
+  <circle cx="88" cy="112" r="19" fill="#1b5e88"/>
+  <circle cx="81" cy="107" r="7" fill="#0d1b2a"/>
+  <circle cx="95" cy="113" r="6" fill="#0d1b2a"/>
+  <circle cx="83" cy="105" r="2.4" fill="#ffffff" opacity="0.9"/>
+  <!-- proboscis vers le haut-gauche -->
+  <path d="M 74 104 L 38 76" stroke="#7fd4ff" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <!-- antennes -->
+  <path d="M 84 96 Q 74 78 60 66" stroke="#7fd4ff" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M 96 94 Q 92 74 82 60" stroke="#7fd4ff" stroke-width="4" fill="none" stroke-linecap="round"/>
+</svg>

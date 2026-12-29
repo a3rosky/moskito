@@ -1,0 +1,23 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Moskito.ViewModels"
+        x:Class="Moskito.Views.AboutWindow"
+        x:DataType="vm:MainViewModel"
+        Title="À propos de Moskito"
+        Width="460"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="20" Spacing="10">
+        <Image Source="/Assets/moskito-logo.png" Width="110" Height="110"
+               Stretch="Uniform" HorizontalAlignment="Center" />
+        <TextBlock Text="Moskito" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center" />
+        <TextBlock Text="Gestionnaire de connexions distantes"
+                   HorizontalAlignment="Center" Opacity="0.8" />
+        <TextBlock TextWrapping="Wrap" TextAlignment="Center" Opacity="0.9"
+                   Text="Multiplateforme (Linux, Windows). Portage du noyau de mRemoteNG (GPL v2 ou ultérieure) vers Avalonia, avec les protocoles natifs (OpenSSH, FreeRDP, TigerVNC)." />
+        <TextBlock x:Name="PathsText" TextWrapping="Wrap" Opacity="0.7" FontSize="12" />
+        <Button Content="Fermer" HorizontalAlignment="Center" Click="OnCloseClick" />
+    </StackPanel>
+</Window>

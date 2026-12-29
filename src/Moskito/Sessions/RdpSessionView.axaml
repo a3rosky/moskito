@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Moskito.Sessions"
+             x:Class="Moskito.Sessions.RdpSessionView"
+             x:DataType="vm:RdpSessionViewModel">
+
+    <DockPanel>
+        <!-- Barre d'état de session (hors viewport natif) -->
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,6,0,0"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding Status}" Opacity="0.8"
+                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock DockPanel.Dock="Right" Text="Fenêtre intégrée — cliquez pour interagir"
+                           Opacity="0.55" FontSize="11" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" IsVisible="{Binding IsRunning}" />
+            </DockPanel>
+        </Border>
+
+        <!-- Zone de rendu : recouverte par la fenêtre X11 native pendant la session ;
+             le journal s'affiche ici avant le démarrage et après un échec. -->
+        <Grid x:Name="RenderArea" Background="#101010">
+            <ScrollViewer x:Name="LogScroller">
+                <ItemsControl ItemsSource="{Binding Log}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontFamily="monospace" FontSize="12"
+                                       Foreground="#DCDCDC" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

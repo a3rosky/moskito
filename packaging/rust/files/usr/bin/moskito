@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lanceur Moskito (binaire Rust) — le binaire est installé dans /usr/lib/moskito.
+exec /usr/lib/moskito/Moskito "$@"

@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Moskito.Sessions"
+             x:Class="Moskito.Sessions.WebSessionView"
+             x:DataType="vm:WebSessionViewModel">
+
+    <StackPanel Margin="24" Spacing="12" MaxWidth="640" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <TextBlock Text="{Binding Url}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Status}" Opacity="0.85" TextWrapping="Wrap" />
+        <Button Content="Rouvrir dans le navigateur" Command="{Binding OpenAgainCommand}"
+                HorizontalAlignment="Left" />
+    </StackPanel>
+</UserControl>

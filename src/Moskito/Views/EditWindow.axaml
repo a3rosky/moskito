@@ -1,0 +1,380 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Moskito.ViewModels"
+        xmlns:views="using:Moskito.Views"
+        x:Class="Moskito.Views.EditWindow"
+        x:DataType="vm:ConnectionFormViewModel"
+        Title="Éditer la connexion"
+        Width="640"
+        SizeToContent="Height"
+        MaxHeight="780"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackground}"
+        FontSize="13">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.rowlabel">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="Margin" Value="4,10,0,2" />
+        </Style>
+        <!-- Contrôles de saisie : hauteur uniforme 30 px, aucun chevauchement -->
+        <Style Selector="TextBox.rowinput">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="ComboBox.rowinput">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <!-- Boutons : hauteur uniforme 30 px, espacement régulier -->
+        <Style Selector="Button.rowbtn">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinWidth" Value="88" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="CheckBox.inherit">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBox.inherited">
+            <Setter Property="Background" Value="#EFF6FD" />
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+        <Style Selector="ComboBox.inherited">
+            <Setter Property="Background" Value="#EFF6FD" />
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+        <Style Selector="Grid.row">
+            <Setter Property="Margin" Value="0,3" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <!-- Barre d'actions : boutons de validation alignés à DROITE, hauteur uniforme -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{StaticResource BarBrush}"
+                BorderBrush="{StaticResource PanelBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="16,10">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Content="Toutes les propriétés…" Height="30" MinWidth="150"
+                        Click="OnAllPropertiesClick"
+                        ToolTip.Tip="Ouvrir la fenêtre Paramètres avec toutes les propriétés" />
+                <Button Content="Fermer" Classes="accent" Height="30" MinWidth="120"
+                        IsDefault="True" Click="OnClose" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer MaxHeight="660">
+            <StackPanel Spacing="6" Margin="16,14,16,14">
+
+                <!-- En-tête -->
+                <Border Background="#EDF3FA" CornerRadius="8" Padding="14,11" Margin="0,0,0,4">
+                    <StackPanel Spacing="3">
+                        <TextBlock x:Name="HeaderText" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SubHeaderText" FontSize="12"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Héritage global -->
+                <Border IsVisible="{Binding HasInheritance}"
+                        Background="White"
+                        BorderBrush="{StaticResource PanelBorderBrush}"
+                        BorderThickness="1" CornerRadius="6" Padding="10,8">
+                    <StackPanel Spacing="3">
+                        <CheckBox Content="Tout hériter du dossier parent"
+                                  IsChecked="{Binding AllInherited, Mode=TwoWay}"
+                                  FontWeight="SemiBold" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   Text="Les cases à gauche des champs héritables permettent de reprendre la valeur du dossier champ par champ ; la valeur héritée s'affiche en bleu clair." />
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== CONNEXION ===== -->
+                <TextBlock Text="CONNEXION" Classes="section" IsVisible="{Binding IsConnection}" />
+
+                <!-- Protocole -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Protocol.InheritanceAvailable}"
+                              IsChecked="{Binding Protocol.Inherited, Mode=TwoWay}"
+                              ToolTip.Tip="Hériter le protocole du dossier parent" />
+                    <TextBlock Grid.Column="1" Text="Protocole" Classes="rowlabel" />
+                    <ComboBox Grid.Column="2" Classes="rowinput" MaxWidth="320"
+                              HorizontalAlignment="Left"
+                              IsEnabled="{Binding Protocol.ValueEnabled}"
+                              Classes.inherited="{Binding Protocol.Inherited}"
+                              ItemsSource="{Binding ProtocolChoices}"
+                              SelectedItem="{Binding SelectedProtocol, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceItem">
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+                <!-- Nom -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Name.InheritanceAvailable}"
+                              IsChecked="{Binding Name.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Nom" Classes="rowlabel" />
+                    <TextBox Grid.Column="2" Classes="rowinput"
+                             IsEnabled="{Binding Name.ValueEnabled}"
+                             Classes.inherited="{Binding Name.Inherited}"
+                             Text="{Binding Name.Value, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch" />
+                </Grid>
+
+                <!-- Hôte / IP -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Hostname.InheritanceAvailable}"
+                              IsChecked="{Binding Hostname.Inherited, Mode=TwoWay}"
+                              ToolTip.Tip="Hériter l'hôte du dossier parent" />
+                    <TextBlock Grid.Column="1" Text="Hôte / IP" Classes="rowlabel" />
+                    <TextBox Grid.Column="2" Classes="rowinput"
+                             IsEnabled="{Binding Hostname.ValueEnabled}"
+                             Classes.inherited="{Binding Hostname.Inherited}"
+                             Text="{Binding Hostname.Value, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch" />
+                </Grid>
+
+                <!-- Port -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Port.InheritanceAvailable}"
+                              IsChecked="{Binding Port.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Port" Classes="rowlabel" />
+                    <TextBox Grid.Column="2" Classes="rowinput" MaxWidth="140"
+                             HorizontalAlignment="Left"
+                             IsEnabled="{Binding Port.ValueEnabled}"
+                             Classes.inherited="{Binding Port.Inherited}"
+                             Text="{Binding Port.Value, Mode=TwoWay}" />
+                </Grid>
+
+                <!-- Utilisateur (+ coffre + Bitwarden) -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Username.InheritanceAvailable}"
+                              IsChecked="{Binding Username.Inherited, Mode=TwoWay}"
+                              ToolTip.Tip="Hériter l'utilisateur du dossier parent" />
+                    <TextBlock Grid.Column="1" Text="Utilisateur" Classes="rowlabel" />
+                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto,Auto">
+                        <TextBox Grid.Column="0" Classes="rowinput"
+                                 IsEnabled="{Binding Username.ValueEnabled}"
+                                 Classes.inherited="{Binding Username.Inherited}"
+                                 Text="{Binding Username.Value, Mode=TwoWay}" />
+                        <Button Grid.Column="1" Classes="rowbtn" x:Name="CoffreButton"
+                                Content="Coffre…" MinWidth="92"
+                                IsEnabled="{Binding VaultAvailable}"
+                                Click="OnVaultButtonClick"
+                                ToolTip.Tip="Choisir un identifiant du coffre Moskito (utilisateur + mot de passe)">
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                    <StackPanel x:Name="VaultFlyoutPanel" Width="300" Spacing="6" Margin="8">
+                                        <TextBlock x:Name="VaultFlyoutStatus" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                                        <ListBox x:Name="VaultListBox" MaxHeight="200"
+                                                 ItemsSource="{Binding VaultNames}"
+                                                 SelectionChanged="OnVaultPick" />
+                                        <Button x:Name="UnlockVaultButton"
+                                                Content="Déverrouiller le coffre…"
+                                                Classes="accent" Height="30"
+                                                Click="OnUnlockVaultClick" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Grid.Column="2" Classes="rowbtn" x:Name="BitwardenButton"
+                                Content="Bitwarden…" MinWidth="104"
+                                Click="OnBitwardenClick"
+                                ToolTip.Tip="Importer un identifiant depuis Bitwarden / Vaultwarden (CLI bw)" />
+                    </Grid>
+                </Grid>
+
+                <!-- Mot de passe (toujours masqué) + inscription au coffre -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Password.InheritanceAvailable}"
+                              IsChecked="{Binding Password.Inherited, Mode=TwoWay}"
+                              ToolTip.Tip="Hériter le mot de passe du dossier parent" />
+                    <TextBlock Grid.Column="1" Text="Mot de passe" Classes="rowlabel" />
+                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto">
+                        <!-- Masquage permanent : aucun bouton de révélation -->
+                        <TextBox Grid.Column="0" Classes="rowinput" PasswordChar="•"
+                                 IsEnabled="{Binding Password.ValueEnabled}"
+                                 Classes.inherited="{Binding Password.Inherited}"
+                                 Text="{Binding Password.Value, Mode=TwoWay}" />
+                        <Button Grid.Column="1" Classes="rowbtn"
+                                Content="+ Coffre" MinWidth="92"
+                                IsEnabled="{Binding VaultAvailable}"
+                                Click="OnSaveToVaultClick"
+                                ToolTip.Tip="Ajouter cet utilisateur et son mot de passe au coffre" />
+                    </Grid>
+                </Grid>
+
+                <!-- Domaine -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Domain.InheritanceAvailable}"
+                              IsChecked="{Binding Domain.Inherited, Mode=TwoWay}"
+                              ToolTip.Tip="Hériter le domaine du dossier parent" />
+                    <TextBlock Grid.Column="1" Text="Domaine" Classes="rowlabel" />
+                    <TextBox Grid.Column="2" Classes="rowinput"
+                             IsEnabled="{Binding Domain.ValueEnabled}"
+                             Classes.inherited="{Binding Domain.Inherited}"
+                             Text="{Binding Domain.Value, Mode=TwoWay}"
+                             ToolTip.Tip="Domaine Windows / Active Directory (ex. MONDOMAINE) — principalement pour RDP"
+                             HorizontalAlignment="Stretch" />
+                </Grid>
+
+                <!-- Référence d'identifiant du coffre -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding HasCredentialRef}">
+                    <TextBlock Grid.Column="1" Text="Identifiant coffre" Classes="rowlabel" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                        <Border Background="#E8F1FA" CornerRadius="4" Padding="8,3">
+                            <TextBlock Text="{Binding CredentialRef}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AccentBrush}" />
+                        </Border>
+                        <Button Content="✕" Width="28" Height="28"
+                                Click="OnClearCredentialClick"
+                                ToolTip.Tip="Retirer la référence (les champs restent tels quels)" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Statut du coffre -->
+                <TextBlock Text="{Binding VaultStatus}" FontSize="12" Margin="4,0,0,2"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" IsVisible="{Binding VaultAvailable}" />
+
+                <!-- ===== OPTIONS ===== -->
+                <TextBlock Text="OPTIONS" Classes="section" />
+
+                <!-- Description -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Description.InheritanceAvailable}"
+                              IsChecked="{Binding Description.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Description" Classes="rowlabel" />
+                    <TextBox Grid.Column="2" Classes="rowinput"
+                             IsEnabled="{Binding Description.ValueEnabled}"
+                             Classes.inherited="{Binding Description.Inherited}"
+                             Text="{Binding Description.Value, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch" />
+                </Grid>
+
+                <!-- Icône (liste avec aperçu) -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Icon.InheritanceAvailable}"
+                              IsChecked="{Binding Icon.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Icône" Classes="rowlabel" />
+                    <ComboBox Grid.Column="2" Classes="rowinput" MaxWidth="320"
+                              HorizontalAlignment="Left"
+                              IsEnabled="{Binding Icon.ValueEnabled}"
+                              Classes.inherited="{Binding Icon.Inherited}"
+                              ItemsSource="{Binding IconChoices}"
+                              SelectedItem="{Binding SelectedIcon, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceItem">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Image Source="{Binding Icon}" Width="16" Height="16" />
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+                <!-- Panneau (vraies valeurs) -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding Panel.InheritanceAvailable}"
+                              IsChecked="{Binding Panel.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Panneau" Classes="rowlabel" />
+                    <ComboBox Grid.Column="2" Classes="rowinput" MaxWidth="320"
+                              HorizontalAlignment="Left"
+                              IsEnabled="{Binding Panel.ValueEnabled}"
+                              Classes.inherited="{Binding Panel.Inherited}"
+                              ItemsSource="{Binding PanelChoices}"
+                              SelectedItem="{Binding SelectedPanel, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceItem">
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+                <!-- Couleur de l'onglet (pastilles) -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding TabColor.InheritanceAvailable}"
+                              IsChecked="{Binding TabColor.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Couleur de l'onglet" Classes="rowlabel" />
+                    <ComboBox Grid.Column="2" Classes="rowinput" MaxWidth="320"
+                              HorizontalAlignment="Left"
+                              IsEnabled="{Binding TabColor.ValueEnabled}"
+                              Classes.inherited="{Binding TabColor.Inherited}"
+                              ItemsSource="{Binding TabColorChoices}"
+                              SelectedItem="{Binding SelectedTabColor, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceItem">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border Width="14" Height="14" CornerRadius="3"
+                                            BorderBrush="#80000000" BorderThickness="1"
+                                            Background="{Binding Swatch}" />
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+                <!-- Couleur du cadre (pastilles) -->
+                <Grid ColumnDefinitions="26,150,*" Classes="row" IsVisible="{Binding IsConnection}">
+                    <CheckBox Grid.Column="0" Classes="inherit"
+                              IsVisible="{Binding FrameColor.InheritanceAvailable}"
+                              IsChecked="{Binding FrameColor.Inherited, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1" Text="Couleur du cadre" Classes="rowlabel" />
+                    <ComboBox Grid.Column="2" Classes="rowinput" MaxWidth="320"
+                              HorizontalAlignment="Left"
+                              IsEnabled="{Binding FrameColor.ValueEnabled}"
+                              Classes.inherited="{Binding FrameColor.Inherited}"
+                              ItemsSource="{Binding FrameColorChoices}"
+                              SelectedItem="{Binding SelectedFrameColor, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceItem">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border Width="14" Height="14" CornerRadius="3"
+                                            BorderBrush="#80000000" BorderThickness="1"
+                                            Background="{Binding Swatch}" />
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

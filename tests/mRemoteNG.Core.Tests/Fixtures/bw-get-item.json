@@ -1,0 +1,40 @@
+{
+  "passwordRevisionDate": null,
+  "object": "item",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "organizationId": null,
+  "folderId": "00000000-0000-4000-8000-0000000000f1",
+  "type": 1,
+  "reprompt": 0,
+  "name": "SSH local",
+  "notes": "Compte de démonstration.",
+  "favorite": false,
+  "fields": [
+    {
+      "name": "domain",
+      "value": "MONDOMAINE",
+      "type": 0
+    },
+    {
+      "name": "commentaire",
+      "value": "Champ personnalisé de démonstration.",
+      "type": 0
+    }
+  ],
+  "login": {
+    "uris": [
+      {
+        "match": null,
+        "uri": "ssh://127.0.0.1"
+      }
+    ],
+    "username": "user-demo",
+    "password": "D3mo-P@ss",
+    "totp": "JBSWY3DPEHPK3PXP",
+    "passwordRevisionDate": null
+  },
+  "collectionIds": [],
+  "revisionDate": "2026-01-01T00:00:00.000Z",
+  "creationDate": "2026-01-01T00:00:00.000Z",
+  "deletedDate": null
+}

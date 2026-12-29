@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Moskito.Sessions"
+             x:Class="Moskito.Sessions.UnsupportedSessionView"
+             x:DataType="vm:UnsupportedSessionViewModel">
+
+    <Border Margin="24" Padding="16" Background="#FFF3CD" BorderBrush="#FFECB5" BorderThickness="1"
+            CornerRadius="6" MaxWidth="640" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <StackPanel Spacing="8">
+            <TextBlock Text="Protocole non pris en charge" FontWeight="Bold" />
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        </StackPanel>
+    </Border>
+</UserControl>

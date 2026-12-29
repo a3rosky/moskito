@@ -1,0 +1,358 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Moskito.ViewModels"
+        x:Class="Moskito.Views.SettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        Title="Paramètres"
+        Width="920" Height="640"
+        MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource EnvBrush}">
+
+    <Window.Styles>
+        <!-- Pages de la liste de gauche : items plats, page active surlignée (#C9DEF5 / #3399FF) -->
+        <Style Selector="Button.page">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="Button.page:pointerover">
+            <Setter Property="Background" Value="#E7EEF8" />
+            <Setter Property="BorderBrush" Value="#CCCEDB" />
+        </Style>
+        <Style Selector="Button.page.selected">
+            <Setter Property="Background" Value="#C9DEF5" />
+            <Setter Property="BorderBrush" Value="#3399FF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+
+        <!-- ===== Barre de boutons (75 × 23, hauteur 35 px — boîte Options mRemoteNG) ===== -->
+        <Border DockPanel.Dock="Bottom"
+                Height="42"
+                Background="{StaticResource EnvBrush}"
+                BorderBrush="{StaticResource PaneBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="10,7">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                <Button Content="OK" Width="96" Height="28" Classes="accent" IsDefault="True" Click="OnOk" />
+                <Button Content="Annuler" Width="96" Height="28" IsCancel="True" Click="OnCancel" />
+                <Button Content="Appliquer" Width="96" Height="28" Click="OnApply" />
+            </StackPanel>
+        </Border>
+
+        <!-- ===== Liste des pages (151 → 200 px, lignes 25 px) ===== -->
+        <Border DockPanel.Dock="Left"
+                Width="215"
+                Background="{StaticResource EnvBrush}"
+                BorderBrush="{StaticResource PaneBorderBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="4,2">
+            <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding Pages}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SettingsPageViewModel">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}"
+                                           IsVisible="{Binding IsHeader}"
+                                           FontWeight="SemiBold"
+                                           Opacity="0.6"
+                                           Margin="4,9,4,2" />
+                                <Button x:Name="PageButton"
+                                        Content="{Binding Title}"
+                                        IsVisible="{Binding !IsHeader}"
+                                        Classes="page"
+                                        Classes.selected="{Binding IsSelected}"
+                                        Click="OnPageClick"
+                                        Height="28"
+                                        Margin="2,1"
+                                        Padding="6,0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <!-- ===== Volet droit ===== -->
+        <Grid Margin="12,8">
+            <DockPanel x:Name="PropertiesPanel" IsVisible="False">
+                <Border DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <TextBlock x:Name="PropertiesHeader"
+                               FontWeight="SemiBold"
+                               FontSize="13" />
+                </Border>
+                <Border Background="{StaticResource ListBackgroundBrush}"
+                        BorderBrush="{StaticResource PaneBorderBrush}"
+                        BorderThickness="1">
+                    <ScrollViewer>
+                        <ItemsControl x:Name="PropertiesList" Margin="4,3">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PropertyItemViewModel">
+                                    <Grid ColumnDefinitions="26,230,*" Margin="0,1">
+                                        <CheckBox Grid.Column="0"
+                                                  IsVisible="{Binding InheritanceAvailable}"
+                                                  IsChecked="{Binding Inherited, Mode=TwoWay}"
+                                                  VerticalAlignment="Center" Padding="0" MinWidth="14"
+                                                  ToolTip.Tip="Hériter cette valeur du dossier parent" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                                   VerticalAlignment="Center" Margin="4,2,8,2"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Name}" />
+                                        <ComboBox Grid.Column="2"
+                                                  IsVisible="{Binding HasStandardValues}"
+                                                  IsEnabled="{Binding ValueEnabled}"
+                                                  IsEditable="True"
+                                                  ItemsSource="{Binding StandardValues}"
+                                                  Text="{Binding Value, Mode=TwoWay}"
+                                                  Margin="0,1" Padding="4,2"
+                                                  MaxWidth="320" HorizontalAlignment="Left" />
+                                        <TextBox Grid.Column="2"
+                                                 Text="{Binding Value, Mode=TwoWay}"
+                                                 IsEnabled="{Binding ValueEnabled}"
+                                                 IsVisible="{Binding !HasStandardValues}"
+                                                 Margin="0,1" Padding="5,2"
+                                                 MaxWidth="320" HorizontalAlignment="Left"
+                                                 VerticalContentAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
+
+            <!-- Page : Général -->
+            <DockPanel x:Name="GeneralPanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Général" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <StackPanel Spacing="7" MaxWidth="560" HorizontalAlignment="Left">
+                    <CheckBox Content="Demander confirmation avant de supprimer un nœud"
+                              IsChecked="{Binding Options.ConfirmDelete, Mode=TwoWay}" />
+                    <CheckBox Content="Enregistrer le fichier de connexions à la fermeture"
+                              IsChecked="{Binding Options.SaveOnExit, Mode=TwoWay}" />
+                    <CheckBox Content="Verrouiller le coffre à la fermeture"
+                              IsChecked="{Binding Options.LockVaultOnExit, Mode=TwoWay}" />
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="Les modifications sont appliquées à l'ouverture de session suivante." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Page : Apparence -->
+            <DockPanel x:Name="AppearancePanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Apparence" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <StackPanel Spacing="7" MaxWidth="560" HorizontalAlignment="Left">
+                    <Grid ColumnDefinitions="140,*">
+                        <TextBlock Text="Thème" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" Width="180" Height="23"
+                                  ItemsSource="{Binding ThemeNames}"
+                                  SelectedItem="{Binding Options.Theme, Mode=TwoWay}" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                               Text="Le thème s'applique immédiatement à toute l'interface." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Page : Onglets & panneaux -->
+            <DockPanel x:Name="TabsPanelsPanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Onglets &amp; panneaux" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <StackPanel Spacing="7" MaxWidth="560" HorizontalAlignment="Left">
+                    <Grid ColumnDefinitions="260,*">
+                        <TextBlock Text="Largeur maximale du titre d'onglet (px)"
+                                   VerticalAlignment="Center" />
+                        <NumericUpDown Grid.Column="1" Width="130" Height="24"
+                                       Minimum="40" Maximum="300" Increment="10"
+                                       FormatString="0"
+                                       Value="{Binding TabTitleMaxWidthInput, Mode=TwoWay}" />
+                    </Grid>
+                    <CheckBox Content="Afficher la barre « Connexion rapide »"
+                              IsChecked="{Binding Main.IsQuickConnectVisible, Mode=TwoWay}" />
+                    <CheckBox Content="Afficher le panneau Config en bas à gauche"
+                              IsChecked="{Binding Main.IsConfigPanelVisible, Mode=TwoWay}" />
+                    <CheckBox Content="Afficher le panneau Connexions"
+                              IsChecked="{Binding Main.IsConnectionsPanelVisible, Mode=TwoWay}" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Page : Coffre -->
+            <DockPanel x:Name="VaultPanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Coffre à mots de passe" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <ScrollViewer>
+                <StackPanel Spacing="7" MaxWidth="640" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap" Opacity="0.8"
+                               Text="Les identifiants du coffre sont chiffrés (AES-GCM, clé dérivée du mot de passe maître) et réutilisables entre connexions par le champ « Identifiant coffre »." />
+                    <Grid ColumnDefinitions="140,*" Margin="0,6,0,0">
+                        <TextBlock Text="Fichier" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" IsReadOnly="True" Margin="0,0,0,0"
+                                 Text="{Binding VaultPath, Mode=OneWay}" />
+                    </Grid>
+
+                    <!-- Mode de coffre : intégré ou tierce -->
+                    <Grid ColumnDefinitions="140,*" Margin="0,6,0,0">
+                        <TextBlock Text="Source des identifiants" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" Width="340" Height="26"
+                                  ItemsSource="{Binding VaultModeNames}"
+                                  SelectedIndex="{Binding VaultModeIndex, Mode=TwoWay}" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                               Text="Le coffre intégré reste utilisable dans tous les cas ; ce choix détermine la source employée par défaut pour les connexions." />
+
+                    <!-- Coffre tierce (Bitwarden / Vaultwarden) -->
+                    <StackPanel Spacing="7" IsVisible="{Binding IsThirdPartyVault}" Margin="0,4,0,0">
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Text="Serveur (Vaultwarden)" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1"
+                                     Text="{Binding BwServerInput, Mode=TwoWay}"
+                                     PlaceholderText="https://coffre.example.com (vide = Bitwarden cloud)" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button Content="Appliquer le serveur" Command="{Binding BwApplyServerCommand}"
+                                    Theme="{StaticResource ToolButton}" Height="26" Padding="8,0"
+                                    IsEnabled="{Binding !BwBusy}" />
+                            <Button Content="Installer les pré-requis…" Command="{Binding BwInstallCommand}"
+                                    Theme="{StaticResource ToolButton}" Height="26" Padding="8,0"
+                                    IsEnabled="{Binding !BwBusy}"
+                                    ToolTip.Tip="Télécharge la CLI officielle bw si elle est absente (source officielle + SHA-256)" />
+                            <Button Content="Tester la connexion" Command="{Binding BwTestCommand}"
+                                    Theme="{StaticResource ToolButton}" Height="26" Padding="8,0"
+                                    IsEnabled="{Binding !BwBusy}" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Left"
+                                Content="Synchroniser vers le coffre intégré…"
+                                Command="{Binding BwSyncToIntegratedCommand}"
+                                Theme="{StaticResource ToolButton}" Height="26" Padding="8,0"
+                                IsEnabled="{Binding !BwBusy}"
+                                ToolTip.Tip="Copie les identifiants du coffre tierce vers le coffre intégré — optionnel, jamais automatique" />
+                        <TextBlock Text="{Binding BwStatusText}" TextWrapping="Wrap" Opacity="0.85" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                        <Button Content="Gérer les identifiants…" Click="OnManageVault"
+                                Theme="{StaticResource ToolButton}" Height="26" Padding="8,0" />
+                        <Button Content="Verrouiller le coffre" Click="OnLockVault"
+                                Theme="{StaticResource ToolButton}" Height="26" Padding="8,0" />
+                    </StackPanel>
+                </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- Page : Synchro -->
+            <DockPanel x:Name="SyncPanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Synchronisation multi-machines" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <StackPanel Spacing="7" MaxWidth="640" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap" Opacity="0.8"
+                               Text="Synchronise connexions, coffre et options entre vos machines. Hors ligne, tout reste utilisable : les modifications sont mises en file d'attente puis envoyées dès que le réseau revient. Les données sont chiffrées côté client (AES-GCM) — ni le serveur ni le dossier ne voient que du chiffré." />
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="Mode de synchronisation" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" Width="340" Height="26"
+                                  ItemsSource="{Binding SyncModeNames}"
+                                  SelectedIndex="{Binding SyncModeIndex, Mode=TwoWay}" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                               Text="Le mode se change à tout moment sans perte : au premier cycle sur une nouvelle cible, vos données locales sont envoyées intégralement." />
+
+                    <!-- Mode dossier partagé -->
+                    <StackPanel Spacing="7" IsVisible="{Binding IsSyncFolderMode}">
+                        <Grid ColumnDefinitions="170,*">
+                            <TextBlock Text="Dossier partagé" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1"
+                                     Text="{Binding SyncFolderInput, Mode=TwoWay}"
+                                     PlaceholderText="chemin d'un dossier Drive / Nextcloud / Syncthing" />
+                        </Grid>
+                        <Button HorizontalAlignment="Left" Content="Appliquer le dossier"
+                                Command="{Binding ApplySyncFolderCommand}"
+                                Theme="{StaticResource ToolButton}" Height="26" Padding="8,0" />
+                        <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                                   Text="Vos blobs chiffrés sont déposés dans ce dossier ; c'est le client de fichiers du système (Drive, Nextcloud, Syncthing, SMB) qui les transporte." />
+                    </StackPanel>
+
+                    <!-- Mode serveur (champs historiques) -->
+                    <StackPanel Spacing="7" IsVisible="{Binding IsSyncServerMode}">
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="URL du serveur" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding Options.SyncServerUrl, Mode=TwoWay}"
+                                 PlaceholderText="http://127.0.0.1:5210" />
+                    </Grid>
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="Jeton d'accès" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" PasswordChar="•"
+                                 Text="{Binding Options.SyncToken, Mode=TwoWay}" />
+                    </Grid>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="170,*,8,150" Margin="0,0,0,4">
+                        <TextBlock Text="Phrase secrète de synchro" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" PasswordChar="•"
+                                 Text="{Binding SyncSecretInput, Mode=TwoWay}" />
+                        <Button Grid.Column="3" Content="Appliquer la phrase"
+                                Command="{Binding ApplySyncSecretCommand}"
+                                Theme="{StaticResource ToolButton}" Height="24" Padding="8,0" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                               Text="La phrase secrète (ou le mot de passe maître du coffre si un coffre existe) dérive la clé de chiffrement : elle est mémorisée en mémoire seulement, jamais enregistrée sur le disque. Sans elle, aucune donnée n'est synchronisée." />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+                        <Button Content="Synchroniser maintenant"
+                                Command="{Binding SyncNowCommand}"
+                                Theme="{StaticResource ToolButton}" Height="24" Padding="8,0" />
+                        <Button Content="Importer l'état distant"
+                                Command="{Binding ImportRemoteCommand}"
+                                Theme="{StaticResource ToolButton}" Height="24" Padding="8,0" />
+                    </StackPanel>
+                    <Grid ColumnDefinitions="120,*" Margin="0,10,0,0">
+                        <TextBlock Text="État" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Text="{Binding SyncStatusText}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding SyncDetailText}" TextWrapping="Wrap" Opacity="0.7" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid ColumnDefinitions="120,*">
+                        <TextBlock Text="Dernière synchro" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding SyncLastSyncText}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnDefinitions="120,*">
+                        <TextBlock Text="Conflits" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding SyncConflictsText}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Text="En cas de conflit (modification des deux côtés), la copie locale est conservée en *.conflict-&lt;date&gt; puis la version distante est appliquée : aucune donnée n'est jamais perdue." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Page : Avancé -->
+            <DockPanel x:Name="AdvancedPanel" IsVisible="False">
+                <TextBlock DockPanel.Dock="Top" Text="Avancé" FontWeight="SemiBold"
+                           FontSize="13" Margin="0,0,0,8" />
+                <StackPanel Spacing="7" MaxWidth="640" HorizontalAlignment="Left">
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="Fichier de connexions" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" IsReadOnly="True"
+                                 Text="{Binding ConnectionsFilePath, Mode=OneWay}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="Fichier d'options" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" IsReadOnly="True"
+                                 Text="{Binding OptionsPath, Mode=OneWay}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="170,*" Margin="0,0,0,4">
+                        <TextBlock Text="Coffre" VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" IsReadOnly="True"
+                                 Text="{Binding VaultPath, Mode=OneWay}" />
+                    </Grid>
+                    <TextBlock Opacity="0.7" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="Formats de fichiers : confCons.xml de mRemoteNG v2.5 à v2.9 (clair ou chiffré). Le mot de passe maître n'est jamais écrit sur le disque." />
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

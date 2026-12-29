@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Moskito.Sessions"
+             xmlns:terminal="using:Moskito.Sessions.Terminal"
+             x:Class="Moskito.Sessions.TelnetSessionView"
+             x:DataType="vm:TelnetSessionViewModel">
+
+    <DockPanel Margin="8">
+        <!-- Barre d'état : statut (hôte) à gauche, taille du terminal à droite -->
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="0,6,0,0"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding TerminalSize}" Opacity="0.8"
+                           FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+                <TextBlock Text="{Binding Status}" Opacity="0.8"
+                           FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <!-- Terminal interactif PuTTY-like : on tape directement dans la console. -->
+        <terminal:TerminalView x:Name="TerminalControl" Terminal="{Binding Terminal}" />
+    </DockPanel>
+</UserControl>

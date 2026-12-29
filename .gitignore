@@ -1,0 +1,38 @@
+# .NET
+bin/
+# …sauf les fichiers statiques du paquet Rust (lanceur usr/bin/moskito).
+!packaging/rust/files/usr/bin/
+# …et les binaires d'un crate Rust, qui sont des sources.
+!crates/*/src/bin/
+obj/
+publish/
+*.user
+.vs/
+# Paquets construits
+packaging/deb/usr/lib/
+# Upstream (clone séparé, non versionné ici)
+upstream/
+# Divers
+*.xwd
+*.log
+.~lock.*#
+
+# Réglages locaux des outils d'assistance (jamais publiés)
+.claude/settings.local.json
+
+# Prompt de session local (contient des identifiants de test — ne pas publier)
+PROMPT_SESSION.md
+
+# Artefacts de build Fedora (RPM/Flatpak)
+packaging/dist/
+packaging/flatpak/build/
+
+# Paquets publiés en Release GitHub (pas dans le dépôt)
+packaging/*.deb
+packaging/*.rpm
+
+# Artefacts de build Rust (workspace racine, voir docs/rust.md)
+/target/
+**/target/
+# Cargo.lock est VOLONTAIREMENT versionné : Moskito est une application,
+# le lock garantit des builds reproductibles (voir docs/rust-packaging.md).

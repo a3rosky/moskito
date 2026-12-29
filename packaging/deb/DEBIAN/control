@@ -1,0 +1,23 @@
+Package: moskito
+Version: 0.3.0
+Section: net
+Priority: optional
+Architecture: amd64
+Depends: freerdp3-x11, tigervnc-viewer, xdg-utils, libice6, libsm6, libfontconfig1
+Recommends: gnome-terminal
+Installed-Size: 121108
+Maintainer: Moskito project <moskito@localhost>
+Homepage: https://mremoteng.org/
+Description: Gestionnaire de connexions distantes multiplateforme (port de mRemoteNG)
+ Moskito est un gestionnaire de connexions distantes inspiré de mRemoteNG,
+ porté en application native multiplateforme (Linux, Windows) avec Avalonia.
+ .
+ Protocoles pris en charge :
+  - SSH (terminal intégré via SSH.NET)
+  - RDP (via FreeRDP, fenêtre externe)
+  - VNC/ARD (via TigerVNC, fenêtre externe)
+  - HTTP/HTTPS (navigateur par défaut)
+  - Telnet, Rlogin, RAW (terminal externe)
+ .
+ Importe les fichiers de connexions confCons.xml de mRemoteNG (v2.5 à 2.9),
+ y compris les fichiers chiffrés par mot de passe maître.

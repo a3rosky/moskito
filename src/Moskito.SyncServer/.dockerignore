@@ -1,0 +1,6 @@
+# Contexte de construction Docker : rien d'autre que les sources du serveur.
+bin/
+obj/
+data/
+*.md
+moskito-sync.service

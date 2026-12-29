@@ -1,0 +1,13 @@
+# Workspace Rust de Moskito (voir docs/rust.md). Le code .NET (src/, tests/)
+# reste dans le dépôt comme référence de compatibilité.
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+# Profil release optimisé pour un binaire léger et un démarrage instantané.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# « unwind » : une panique dans une session ne ferme que cette session.
+panic = "unwind"

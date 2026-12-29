@@ -1,0 +1,121 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0067;CS0414;CS0618;CS8618;CS8625;CS8632;CS8765;SYSLIB0060;CA1416;WFO1000</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <RootNamespace>mRemoteNG</RootNamespace>
+    <AssemblyName>mRemoteNG.Core</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ===== Modèle de connexions (exclut l'UI WinForms) ===== -->
+    <Compile Include="Connection/*.cs"
+             Exclude="Connection/ConnectionInitiator.cs;Connection/IConnectionInitiator.cs;Connection/ConnectionsService.cs;Connection/InterfaceControl.cs;Connection/InterfaceControl.Designer.cs;Connection/WebHelper.cs" />
+    <!-- Enums/constantes protocoles uniquement (les classes implémentations sont Windows) -->
+    <Compile Include="Connection/Protocol/ProtocolType.cs" />
+    <Compile Include="Connection/Protocol/ISupportsViewOnly.cs" />
+    <Compile Include="Connection/Protocol/VNC/VNCEnum.cs" />
+    <Compile Include="Connection/Protocol/Terminal/TerminalBackend.cs" />
+    <Compile Include="Connection/Protocol/RDP/AuthenticationLevel.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPColors.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPDiskDrives.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPPerformanceFlags.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPResolutions.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPSounds.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDPSoundQuality.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDGatewayUsageMethod.cs" />
+    <Compile Include="Connection/Protocol/RDP/RDGatewayUseConnectionCredentials.cs" />
+    <Compile Include="Connection/Protocol/RDP/RdpNetworkConnectionType.cs" />
+    <Compile Include="Connection/Protocol/RDP/RdpVersion.cs" />
+    <Compile Include="Connection/Protocol/RDP/RdpErrorCodes.cs" />
+    <Compile Include="Connection/Protocol/RDP/RdpExtensions.cs" />
+    <Compile Include="Connection/Protocol/RDP/AzureLoadBalanceInfoEncoder.cs" />
+    <Compile Include="Connection/Protocol/ProtocolList.cs" />
+
+    <Compile Include="Container/*.cs" />
+
+    <!-- ===== Arbre de connexions (exclut drag&drop WinForms) ===== -->
+    <Compile Include="Tree/**/*.cs"
+             Exclude="Tree/ConnectionTreeDragAndDropHandler.cs;Tree/SelectedConnectionDeletionConfirmer.cs;Tree/PreviouslyOpenedFolderExpander.cs;Tree/PreviousSessionOpener.cs;Tree/RootNodeExpander.cs" />
+
+    <!-- ===== Crypto / sécurité ===== -->
+    <Compile Include="Security/**/*.cs" />
+
+    <!-- ===== Sérialisation XML des connexions (CSV/SQL hors périmètre MVP) ===== -->
+    <Compile Include="Config/Serializers/*.cs" />
+    <Compile Include="Config/Serializers/ConnectionSerializers/Xml/*.cs" />
+
+    <!-- ===== Gestionnaire de messages (exclut writers WinForms) ===== -->
+    <Compile Include="Messages/*.cs" />
+    <Compile Include="Messages/MessageFilteringOptions/*.cs" />
+    <Compile Include="Messages/MessageWriters/IMessageWriter.cs" />
+    <Compile Include="Messages/MessageWriters/TextLogMessageWriter.cs" />
+    <Compile Include="Messages/MessageWriters/DebugConsoleMessageWriter.cs" />
+    <Compile Include="Messages/WriterDecorators/OnlyLogMessageFilterDecorator.cs" />
+    <Compile Include="Messages/WriterDecorators/MessageTypeFilterDecorator.cs" />
+
+    <!-- ===== Localisation (resx générés) ===== -->
+    <Compile Include="Language/Language.Designer.cs" />
+
+    <!-- ===== Outils portables ===== -->
+    <Compile Include="Tools/Attributes/*.cs" />
+    <Compile Include="Tools/Tools.LocalizedAttributes.cs" />
+    <Compile Include="Tools/PathValidator.cs" />
+    <Compile Include="Tools/Optional.cs" />
+    <Compile Include="Tools/SSHTunnelTypeConverter.cs" />
+    <Compile Include="Tools/Extensions.cs" />
+    <Compile Include="Tools/ExternalToolArgumentParser.cs" />
+    <Compile Include="Tools/PropertyGridCommandSite.cs" />
+    <Compile Include="Tools/Cmdline/CmdArgumentsInterpreter.cs" />
+    <Compile Include="Tools/Cmdline/CommandLineArguments.cs" />
+    <Compile Include="Tools/ExternalTool.cs" />
+    <Compile Include="Tools/ExternalToolsService.cs" />
+    <Compile Include="Tools/ExternalToolsTypeConverter.cs" />
+    <Compile Include="Tools/CustomCollections/*.cs" />
+
+    <!-- ===== Paramètres (settings designer portables) ===== -->
+    <Compile Include="Properties/*.cs" />
+
+    <!-- ===== Plugins (migrateurs de données portables) ===== -->
+    <Compile Include="Plugins/*.cs" />
+
+    <!-- ===== Infos applicatives ===== -->
+    <Compile Include="App/Info/ConnectionsFileInfo.cs" />
+    <Compile Include="App/Info/SettingsFileInfo.cs" />
+
+    <!-- ===== PluginContracts (source portable ; IToolWindowPlugin = WinForms exclu) ===== -->
+    <Compile Include="PluginContracts/*.cs" Exclude="PluginContracts/IToolWindowPlugin.cs" />
+
+    <!-- ===== Shims Linux (voir README) ===== -->
+    <Compile Include="Shims/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Les ressources culturelles gardent le nommage PAR DÉFAUT du SDK
+         (« mRemoteNG.Language.Language.fr.resources » dans la satellite) :
+         le ResourceManager y recherche précisément BaseName.<culture>.resources.
+         Attention : LogicalName avec %(Culture) est évalué AVANT l'assignation de
+         culture par MSBuild et produit un nom incorrect (repli silencieux anglais).
+         La ressource neutre, elle, doit porter exactement « …Language.resources ». -->
+    <EmbeddedResource Include="Language/Language.resx" LogicalName="mRemoteNG.Language.Language.resources" />
+    <EmbeddedResource Include="Language/Language.*.resx" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Les tests lisent des constantes internes (MaxSupportedConfVersion) -->
+    <InternalsVisibleTo Include="mRemoteNG.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="11.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+  </ItemGroup>
+</Project>

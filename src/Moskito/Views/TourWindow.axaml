@@ -1,0 +1,138 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Moskito.ViewModels"
+        x:Class="Moskito.Views.TourWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Bienvenue dans Moskito — guide de démarrage"
+        Width="720" Height="540"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackground}"
+        FontSize="13">
+
+    <Window.Styles>
+        <Style Selector="Button.step">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.stepselected">
+            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <!-- Barre d'actions : validation à droite, hauteurs uniformes -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{StaticResource BarBrush}"
+                BorderBrush="{StaticResource PanelBorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="16,10">
+            <Grid ColumnDefinitions="*,Auto">
+                <CheckBox Grid.Column="0" Content="Ne plus afficher ce guide au démarrage"
+                          x:Name="SkipCheck" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PrevButton" Content="Précédent" Height="30" MinWidth="110"
+                            Click="OnPrev" />
+                    <Button x:Name="NextButton" Content="Suivant" Classes="accent"
+                            Height="30" MinWidth="110" IsDefault="True" Click="OnNext" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid ColumnDefinitions="200,*">
+            <!-- Colonne des étapes -->
+            <Border Grid.Column="0" Background="White"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,0">
+                <StackPanel Margin="12,16" Spacing="2">
+                    <TextBlock Text="GUIDE DE DÉMARRAGE" FontSize="10" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextSecondaryBrush}" Margin="8,0,8,8" />
+                    <Button x:Name="Step1" Classes="step" Content="1. Bienvenue" Click="OnStep" Tag="0" />
+                    <Button x:Name="Step2" Classes="step" Content="2. Coffre de mots de passe" Click="OnStep" Tag="1" />
+                    <Button x:Name="Step3" Classes="step" Content="3. Identifiants" Click="OnStep" Tag="2" />
+                    <Button x:Name="Step4" Classes="step" Content="4. Première connexion" Click="OnStep" Tag="3" />
+                    <Button x:Name="Step5" Classes="step" Content="5. Pour finir" Click="OnStep" Tag="4" />
+                </StackPanel>
+            </Border>
+
+            <!-- Contenu de l'étape courante -->
+            <ScrollViewer Grid.Column="1">
+                <StackPanel Margin="28,24" Spacing="12">
+
+                    <!-- Étape 1 : bienvenue -->
+                    <StackPanel x:Name="Page1" Spacing="12">
+                        <Image Source="/Assets/moskito-logo.png" Width="88" Height="88"
+                               HorizontalAlignment="Left" />
+                        <TextBlock Text="Bienvenue dans Moskito" FontSize="20" FontWeight="Bold" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.9"
+                                   Text="Moskito est votre gestionnaire de connexions distantes multiplateforme : SSH, Telnet, RDP, VNC et Web réunis dans une seule interface, avec un coffre de mots de passe chiffré et une configuration synchronisable entre vos ordinateurs." />
+                        <Border Background="#EAF3FB" CornerRadius="8" Padding="12,10">
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Text="Ce guide prend 2 minutes. Vous pouvez le retrouver à tout moment via Aide → Guide de démarrage." />
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Étape 2 : coffre -->
+                    <StackPanel x:Name="Page2" IsVisible="False" Spacing="12">
+                        <TextBlock Text="Choisissez votre coffre de mots de passe" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.9"
+                                   Text="Le coffre intégré protège vos identifiants par un mot de passe maître (chiffrage AES-GCM) : les connexions font référence à un identifiant, jamais à un mot de passe en clair. Vous pouvez aussi brancher un coffre existant (Vaultwarden / Bitwarden)." />
+                        <StackPanel Spacing="6">
+                            <RadioButton x:Name="VaultIntegratedRadio" GroupName="VaultMode"
+                                         IsChecked="True" Content="Coffre intégré Moskito (recommandé)" />
+                            <RadioButton x:Name="VaultThirdPartyRadio" GroupName="VaultMode"
+                                         Content="Coffre tierce (Bitwarden / Vaultwarden)" />
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7" Margin="24,0,0,0"
+                                       Text="Le coffre tierce se configure dans Paramètres → Coffre (serveur, test de connexion)." />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Créer le coffre…" Height="30" MinWidth="150"
+                                    Click="OnCreateVault" />
+                            <TextBlock x:Name="VaultStatusText" VerticalAlignment="Center"
+                                       Opacity="0.8" FontSize="12" />
+                        </StackPanel>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                                   Text="Astuce : gardez votre mot de passe maître en lieu sûr — il est impossible de le récupérer. Le choix du coffre est modifiable à tout moment dans Paramètres → Coffre." />
+                    </StackPanel>
+
+                    <!-- Étape 3 : identifiants -->
+                    <StackPanel x:Name="Page3" IsVisible="False" Spacing="12">
+                        <TextBlock Text="Ajoutez vos identifiants" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.9"
+                                   Text="Ajoutez ici les couples utilisateur / mot de passe / domaine que vous réutilisez (comptes Active Directory, comptes SSH…). Chaque connexion pourra ensuite les choisir en un clic depuis son éditeur." />
+                        <Button Content="Gérer les identifiants…" Height="30" MinWidth="170"
+                                Click="OnManageVault" />
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                                   Text="Vous utilisez déjà Bitwarden ou Vaultwarden ? L'import direct depuis votre coffre sera disponible depuis l'éditeur de connexion." />
+                    </StackPanel>
+
+                    <!-- Étape 4 : connexion -->
+                    <StackPanel x:Name="Page4" IsVisible="False" Spacing="12">
+                        <TextBlock Text="Créez votre première connexion" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.9"
+                                   Text="Renseignez le nom, l'hôte, le port, le protocole et les identifiants. Les dossiers organisent l'arbre, et chaque connexion peut hériter automatiquement des réglages de son dossier." />
+                        <Button Content="Créer une connexion…" Height="30" MinWidth="170"
+                                Click="OnCreateConnection" />
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                                   Text="Ouverture : double-clic sur la connexion (ou clic droit → Ouvrir). Clic droit pour éditer, dupliquer, supprimer." />
+                    </StackPanel>
+
+                    <!-- Étape 5 : fin -->
+                    <StackPanel x:Name="Page5" IsVisible="False" Spacing="12">
+                        <TextBlock Text="Vous êtes prêt" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="Wrap" Opacity="0.9"
+                                   Text="Le panneau « Session » affiche en direct les informations de la session en cours (latence, débit, durée, paramètres actifs). Vous pouvez importer un fichier CSV existant (Fichier → Importer un fichier CSV…) et retrouver vos réglages sur vos autres ordinateurs via la synchronisation." />
+                        <Border Background="#EAF3FB" CornerRadius="8" Padding="12,10">
+                            <TextBlock TextWrapping="Wrap" FontSize="12"
+                                       Text="Pour revoir ce guide plus tard : menu Aide → Guide de démarrage." />
+                        </Border>
+                    </StackPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

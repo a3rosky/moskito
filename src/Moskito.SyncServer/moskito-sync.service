@@ -1,0 +1,16 @@
+[Unit]
+Description=Moskito SyncServer — synchronisation de la configuration Moskito
+After=network.target
+
+[Service]
+Type=simple
+User=moskito-sync
+# Jeton d'accès : fichier privé (mode 600) contenant MOSKITO_SYNC_TOKEN=…
+EnvironmentFile=/etc/moskito-sync.env
+Environment=MOSKITO_SYNC_DATA=/var/lib/moskito-sync
+ExecStart=/opt/moskito-sync/Moskito.SyncServer --urls http://0.0.0.0:5210
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

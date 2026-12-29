@@ -1,0 +1,10 @@
+ConnectionType,ConnectionSubType,SubMode,Name,Group,Description,Keywords,Expiration,Parent,Host,Port,CredentialUserName,CredentialDomain,CredentialPassword,OpenInConsole,URL,WebUrl
+RDP (Microsoft Remote Desktop Protocol),,0,SRV-APP,Clients\Alpha,Bureau de l'application,,,,10.0.0.12,3389,user-demo,demo.example,D3mo-P@ss!,Non,,
+RDP (Microsoft Remote Desktop Protocol),,0,SRV-BDD,Clients\Alpha,,,,,10.0.0.13,3389,user-demo,demo.example,D3mo-P@ss!,Non,,
+RDP (Microsoft Remote Desktop Protocol),,0,SRV-OLD,Clients\Alpha\Ancien,Serveur décommissionné,,,,10.0.1.9,,user-demo,,,Non,,
+SSH shell,,0,LNX-WEB,Clients\Beta,Serveur web nginx,,,,10.0.2.21,22,deploy,,,Non,,
+SSH shell,,0,LNX-DB,Clients\Beta,,,,,10.0.2.22,22,deploy,,,Non,,
+Dossier,,0,Clients,,Clients de production,,,,,,user-demo,demo.example,D3mo-P@ss,Non,,
+Dossier,,0,Alpha,Clients\Alpha,,,,,,,user-demo,demo.example,D3mo-P@ss,Non,,
+Site web,,0,Console iDRAC,Clients\Beta,"Carte de gestion, iDRAC 7",,,,,,,,,Non,,https://10.0.2.30
+Telnet,,0,SW-CORE,Réseau,Switch du datacenter,,,,10.0.9.1,23,cisco,,,Non,,

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Moskito
+GenericName=Remote Connection Manager
+Comment=Gestionnaire de connexions distantes (SSH, Telnet, RDP)
+Exec=/usr/bin/moskito
+Icon=moskito
+Terminal=false
+Categories=Network;
+Keywords=ssh;telnet;rdp;remote;mremoteng;
+StartupNotify=true

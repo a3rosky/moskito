@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Moskito.Views.VaultWindow"
+        Title="Coffre à mots de passe — Moskito"
+        Width="720" Height="480"
+        WindowStartupLocation="CenterOwner">
+
+    <DockPanel Margin="10">
+
+        <!-- État + verrouillage -->
+        <Border DockPanel.Dock="Top" Padding="8" CornerRadius="4"
+                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="LockButton" Classes="accent" Content="Déverrouiller…"
+                        Click="OnLockClick" />
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- Boutons -->
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Spacing="8" Margin="0,10,0,0">
+            <Button Content="Nouveau" Click="OnNewClick" MinWidth="90" />
+            <Button Content="Enregistrer" Click="OnSaveClick" MinWidth="90" IsDefault="True" />
+            <Button Content="Supprimer" Click="OnDeleteClick" MinWidth="90" />
+            <Button Content="Fermer" Click="OnCloseClick" MinWidth="90" IsCancel="True" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="240,10,*">
+            <!-- Liste des identifiants -->
+            <ListBox x:Name="ItemsList" Grid.Column="0" SelectionChanged="OnSelectionChanged" />
+
+            <!-- Formulaire -->
+            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" Margin="4">
+                <Grid Grid.Row="0" ColumnDefinitions="110,*" Margin="0,4">
+                    <TextBlock Grid.Column="0" Text="Nom" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="NameInput" Padding="4,2" />
+                </Grid>
+                <Grid Grid.Row="1" ColumnDefinitions="110,*" Margin="0,4">
+                    <TextBlock Grid.Column="0" Text="Utilisateur" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="UsernameInput" Padding="4,2" />
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="110,*" Margin="0,4">
+                    <TextBlock Grid.Column="0" Text="Domaine" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="DomainInput" Padding="4,2" />
+                </Grid>
+                <Grid Grid.Row="3" ColumnDefinitions="110,*" Margin="0,4">
+                    <TextBlock Grid.Column="0" Text="Mot de passe" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="PasswordInput" PasswordChar="●" Padding="4,2" />
+                </Grid>
+                <Grid Grid.Row="4" ColumnDefinitions="110,*" Margin="0,4">
+                    <TextBlock Grid.Column="0" Text="Description" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="DescriptionInput" Padding="4,2" />
+                </Grid>
+                <TextBlock Grid.Row="5" x:Name="HintText" FontSize="12" Opacity="0.7"
+                           TextWrapping="Wrap" Margin="4,8,4,0"
+                           Text="Ce nom est utilisé dans le champ « Identifiant coffre » des connexions (menu Éditer)." />
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

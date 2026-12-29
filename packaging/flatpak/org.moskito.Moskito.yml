@@ -1,0 +1,61 @@
+# Flatpak Moskito — build + installation :
+#   ./packaging/flatpak/build.sh
+#   flatpak run org.moskito.Moskito
+#
+# L'application est autonome (.NET self-contained) : le module ne fait que
+# copier les binaires déjà publiés par `dotnet publish`, aucun SDK dotnet
+# n'est nécessaire dans le bac à sable.
+app-id: org.moskito.Moskito
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: moskito
+
+finish-args:
+  # Affichage — X11 natif et Wayland (Avalonia/Skia), accès GPU
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  # Connexions sortantes : SSH, RDP, VNC, Telnet…
+  - --share=network
+  # Agent SSH : utiliser les clés de ~/.ssh via l'agent de la session
+  - --socket=ssh-auth
+  # Fichier de connexions, coffre et options dans ~/.config/Moskito,
+  # clés SSH dans ~/.ssh (même arborescence qu'une installation native)
+  - --filesystem=home
+
+modules:
+  - name: moskito
+    buildsystem: simple
+    build-commands:
+      # Application autonome → /app/lib/moskito (chemin du lanceur)
+      - mkdir -p /app/lib/moskito
+      - cp -a . /app/lib/moskito/
+      # Lanceur /app/bin/moskito
+      - install -Dm755 moskito.sh /app/bin/moskito
+      # Entrée de menu : Exec/Icon adaptés à l'environnement flatpak
+      - install -Dm644 moskito.desktop /app/share/applications/org.moskito.Moskito.desktop
+      - sed -i -e 's|^Exec=.*|Exec=moskito|' -e 's|^Icon=.*|Icon=org.moskito.Moskito|'
+        /app/share/applications/org.moskito.Moskito.desktop
+      # Icônes hicolor (48 px + 256 px, identiques au .deb/.rpm)
+      - install -Dm644 moskito-48.png /app/share/icons/hicolor/48x48/apps/moskito.png
+      - install -Dm644 moskito-48.png
+        /app/share/icons/hicolor/48x48/apps/org.moskito.Moskito.png
+      - install -Dm644 moskito-256.png /app/share/icons/hicolor/256x256/apps/moskito.png
+      - install -Dm644 moskito-256.png
+        /app/share/icons/hicolor/256x256/apps/org.moskito.Moskito.png
+    sources:
+      # Archive créée par packaging/flatpak/build.sh (contenu à la racine,
+      # contrairement à l'archive rpmbuild qui préserve moskito-<version>/)
+      - type: archive
+        path: ../dist/moskito-0.1.0-linux-x64.flatpak.tar.gz
+      - type: file
+        path: moskito.sh
+      - type: file
+        path: moskito.desktop
+      - type: file
+        path: ../deb/usr/share/icons/hicolor/48x48/apps/moskito.png
+        dest-filename: moskito-48.png
+      - type: file
+        path: ../deb/usr/share/icons/hicolor/256x256/apps/moskito.png
+        dest-filename: moskito-256.png

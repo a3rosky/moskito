@@ -1,0 +1,10 @@
+[package]
+name = "moskito-terminal"
+version = "1.5.2"
+edition = "2021"
+description = "Émulateur de terminal VT100/xterm Moskito : tampon lignes×colonnes, scrollback, séquences CSI/SGR/OSC (portage de Sessions/Terminal)"
+license = "GPL-2.0-or-later"
+publish = false
+
+[dependencies]
+# Aucune : noyau pur, sans unsafe, rendu (couleurs/typographie) laissé à l'UI.

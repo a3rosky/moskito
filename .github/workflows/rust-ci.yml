@@ -1,0 +1,159 @@
+name: CI Rust
+
+# Build, tests et clippy du workspace Cargo, puis paquets .deb (Linux) et .zip portable (Windows). Voir docs/rust-packaging.md.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Version des paquets produits (deb, zip, setup.exe) — alignée sur le
+  # CHANGELOG ; à bump à chaque release.
+  MOSKITO_VERSION: 1.5.2
+
+jobs:
+  linux:
+    name: Linux (build, tests, clippy, .deb)
+    runs-on: ubuntu-22.04
+    env:
+      # Pas de symboles de débogage pour les builds de test : le workspace
+      # (ironrdp, russh) remplissait le disque du runner (« No space
+      # left on device »).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Libérer l'espace disque du runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost || true
+          df -h / | tail -1
+
+      - name: Vérifier la présence de crates/moskito-app
+        run: |
+          if [ ! -f crates/moskito-app/Cargo.toml ]; then
+            echo "::error::crates/moskito-app absent du workspace — l'application est introuvable (docs/rust.md)."
+            exit 1
+          fi
+
+      - name: Bibliothèques de rendu (X11/OpenGL, webkit2gtk pour la fenêtre native)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libgl1-mesa-dev libfontconfig1-dev \
+            libwayland-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-linux-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-linux-
+
+      - name: Composant clippy
+        run: rustup component add clippy
+
+      - name: Compiler (release)
+        run: cargo build --release -p moskito-app
+
+      - name: Tests (workspace)
+        run: cargo test --workspace
+
+      - name: Clippy (0 avertissement attendu)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Paquet .deb (+ variante RPM Fedora)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y rpm \
+            || echo "rpm indisponible — variante RPM ignorée"
+          ./packaging/rust/build-linux.sh
+
+
+  windows:
+    name: Windows (build, tests, clippy, .zip)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Vérifier la présence de crates/moskito-app
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "crates/moskito-app/Cargo.toml")) {
+            Write-Error "::error::crates/moskito-app absent du workspace — l'application est introuvable (docs/rust.md)."
+          }
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-windows-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-windows-
+
+      - name: Composant clippy
+        run: rustup component add clippy
+
+      - name: Compiler (release)
+        run: cargo build --release -p moskito-app
+
+      - name: Tests (workspace)
+        run: cargo test --workspace
+
+      - name: Clippy (0 avertissement attendu)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Archive zip portable
+        shell: pwsh
+        run: .\packaging\rust\build-windows.ps1
+
+      - name: Installateur Inno Setup (setup.exe)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            foreach ($d in @("${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6")) {
+              $p = Join-Path $d "ISCC.exe"
+              if (Test-Path $p) { $iscc = $p; break }
+            }
+          }
+          if (-not $iscc) {
+            Write-Host "Inno Setup absent — installation via choco…"
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "::error::Inno Setup 6 introuvable — impossible de produire le setup.exe"
+            exit 1
+          }
+          $ver = $env:MOSKITO_VERSION
+          if (-not $ver) {
+            $m = Select-String -Path crates\moskito-app\Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+            $ver = $m.Matches[0].Groups[1].Value
+          }
+          & $iscc "/DMyAppVersion=$ver" packaging\windows\moskito-rust.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = "packaging\dist\moskito-$ver-win-x64-setup.exe"
+          if (-not (Test-Path $setup)) {
+            Write-Error "::error::setup.exe attendu introuvable : $setup"
+            exit 1
+          }
+          Write-Host "SETUP : $setup"
+

@@ -1,0 +1,367 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Moskito.ViewModels"
+        xmlns:ui="using:Moskito"
+        xmlns:views="using:Moskito.Views"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="760"
+        x:Class="Moskito.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/moskito.ico"
+        Title="Moskito"
+        Width="1200" Height="760"
+        MinWidth="760" MinHeight="480"
+        WindowStartupLocation="CenterScreen">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <DockPanel>
+        <!-- ===== Barre de menus (25 px, items 22 px — métrique mRemoteNG) ===== -->
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_Fichier">
+                <MenuItem Header="Ouvrir un fichier de connexions…" Click="OnOpenClick" />
+                <MenuItem Header="Importer un fichier CSV…" Click="OnImportCsvClick"
+                          ToolTip.Tip="Importe un export CSV (Remote Desktop Manager, mRemoteNG, RustConn)" />
+                <MenuItem Header="Enregistrer" Command="{Binding SaveCommand}" />
+                <MenuItem Header="Enregistrer sous…" Click="OnSaveAsClick" />
+                <Separator />
+                <MenuItem Header="Recharger" Command="{Binding ReloadCommand}" />
+                <Separator />
+                <MenuItem Header="Paramètres…" Click="OnSettingsClick" />
+                <Separator />
+                <MenuItem Header="Quitter" Click="OnQuitClick" />
+            </MenuItem>
+            <MenuItem Header="_Session">
+                <MenuItem Header="Ouvrir la connexion sélectionnée" Command="{Binding ConnectSelectedCommand}" />
+                <MenuItem Header="Fermer l'onglet" Command="{Binding CloseSelectedTabCommand}" />
+                <MenuItem Header="Fermer les autres onglets" Command="{Binding CloseOtherTabsCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Edition">
+                <MenuItem Header="Éditer…" Command="{Binding EditNodeCommand}" />
+                <MenuItem Header="Dupliquer" Command="{Binding DuplicateNodeCommand}" />
+                <Separator />
+                <MenuItem Header="Ajouter une connexion" Command="{Binding AddConnectionCommand}" />
+                <MenuItem Header="Ajouter un dossier" Command="{Binding AddFolderCommand}" />
+                <Separator />
+                <MenuItem Header="Supprimer" Command="{Binding DeleteNodeCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Coffre">
+                <MenuItem Header="Gérer les identifiants…" Click="OnVaultClick" />
+                <MenuItem Header="Verrouiller le coffre" Command="{Binding LockVaultCommand}" />
+            </MenuItem>
+            <MenuItem Header="_Affichage">
+                <MenuItem Header="Barre « Connexion rapide »" ToggleType="CheckBox"
+                          IsChecked="{Binding IsQuickConnectVisible, Mode=TwoWay}" />
+                <MenuItem Header="Panneau Connexions" ToggleType="CheckBox"
+                          IsChecked="{Binding IsConnectionsPanelVisible, Mode=TwoWay}" />
+                <MenuItem Header="Panneau Session" ToggleType="CheckBox"
+                          IsChecked="{Binding IsConfigPanelVisible, Mode=TwoWay}" />
+                <Separator />
+                <MenuItem Header="Réinitialiser la disposition" Click="OnResetLayoutClick" />
+            </MenuItem>
+            <MenuItem Header="_Aide">
+                <MenuItem Header="Guide de démarrage" Click="OnTourClick" />
+                <MenuItem Header="Paramètres…" Click="OnSettingsAppClick" />
+                <Separator />
+                <MenuItem Header="À propos de Moskito" Click="OnAboutClick" />
+            </MenuItem>
+        </Menu>
+
+        <!-- ===== Connexion rapide (barre de 25 px comme le Quick Connect de mRemoteNG) ===== -->
+        <Border DockPanel.Dock="Top"
+                Background="{StaticResource EnvBrush}"
+                BorderBrush="{StaticResource PaneBorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="6,1"
+                IsVisible="{Binding IsQuickConnectVisible}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="Connexion rapide :" VerticalAlignment="Center" />
+                <TextBox x:Name="QuickHostBox"
+                         Width="230" Height="26"
+                         VerticalAlignment="Center"
+                         PlaceholderText="hôte ou adresse IP"
+                         Text="{Binding QuickConnectHost}"
+                         KeyDown="OnQuickConnectKeyDown" />
+                <ComboBox Width="110" Height="26"
+                          VerticalAlignment="Center"
+                          ItemsSource="{Binding ProtocolNames}"
+                          SelectedItem="{Binding QuickConnectProtocol}"
+                          ToolTip.Tip="Protocole de la connexion rapide" />
+                <Button Theme="{StaticResource ToolButton}"
+                        Click="OnQuickConnectClick"
+                        ToolTip.Tip="Ouvrir la connexion rapide (Entrée)">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <ui:ToolIcon Source="Run_16x" Width="16" Height="16" />
+                        <TextBlock Text="Ouvrir" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <!-- ===== Barre d'état ===== -->
+        <Border DockPanel.Dock="Bottom" Classes="StatusStrip"
+                BorderThickness="0,1,0,0"
+                Padding="10,4">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding StatusText}" TextTrimming="CharacterEllipsis"
+                               Opacity="0.85" VerticalAlignment="Center" />
+                    <TextBlock Text="● modifié" Foreground="#E67E22"
+                               IsVisible="{Binding IsModified}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="{Binding SearchSummary}"
+                           Opacity="0.7" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <!-- ===== Zone principale : bandeau gauche | onglets (séparateur vertical 3 px) ===== -->
+        <Grid x:Name="MainGrid" ColumnDefinitions="340,3,*">
+
+            <!-- ===== Bandeau gauche : Connexions (haut) / Config (bas) ===== -->
+            <Grid Grid.Column="0" x:Name="LeftColumns" RowDefinitions="*,3,350">
+
+                <!-- Panneau Connexions -->
+                <Grid Grid.Row="0" x:Name="ConnectionsRow" RowDefinitions="Auto,Auto,*,Auto">
+
+                    <!-- Barre de titre bleue façon mRemoteNG -->
+                    <Border Grid.Row="0" Classes="PanelCaption">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Theme="{StaticResource FlatIconButton}"
+                                    Content="✕" Foreground="White"
+                                    FontSize="12" Margin="4,0,0,0"
+                                    Click="OnHideConnectionsClick"
+                                    ToolTip.Tip="Masquer le panneau Connexions" />
+                            <TextBlock DockPanel.Dock="Right" Text="·················"
+                                       Foreground="#99FFFFFF" FontSize="9" Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="Connexions" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Barre d'outils du panneau (petites icônes 16 px + libellés courts) -->
+                    <Border Grid.Row="1"
+                            Background="{StaticResource TreeBackgroundBrush}"
+                            BorderBrush="{StaticResource PaneBorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="2,1">
+                        <StackPanel Orientation="Horizontal" Spacing="1">
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Click="OnAddConnectionClick"
+                                    ToolTip.Tip="Ajouter une connexion">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <ui:ToolIcon Source="AddItem_16x" Width="16" Height="16" />
+                                    <TextBlock Text="Connexion" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Click="OnAddFolderClick"
+                                    ToolTip.Tip="Ajouter un dossier">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <ui:ToolIcon Source="AddFolder_16x" Width="16" Height="16" />
+                                    <TextBlock Text="Dossier" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Padding="3,0" MinWidth="22"
+                                    Click="OnEditClick"
+                                    ToolTip.Tip="Éditer la sélection">
+                                <ui:ToolIcon Source="Rename_16x" Width="16" Height="16" />
+                            </Button>
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Padding="3,0" MinWidth="22"
+                                    Click="OnDeleteClick"
+                                    ToolTip.Tip="Supprimer la sélection">
+                                <ui:ToolIcon Source="Remove_16x" Width="16" Height="16" />
+                            </Button>
+                            <Border Width="1" Background="{StaticResource PaneBorderBrush}"
+                                    Margin="3,2" />
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Padding="3,0" MinWidth="22"
+                                    Click="OnExpandAllClick"
+                                    ToolTip.Tip="Tout déplier">
+                                <ui:ToolIcon Source="ExpandAll_16x" Width="16" Height="16" />
+                            </Button>
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Padding="3,0" MinWidth="22"
+                                    Click="OnCollapseAllClick"
+                                    ToolTip.Tip="Tout replier">
+                                <ui:ToolIcon Source="CollapseAll_16x" Width="16" Height="16" />
+                            </Button>
+                            <Button Theme="{StaticResource ToolButton}"
+                                    Padding="3,0" MinWidth="22"
+                                    Click="OnVaultClick"
+                                    ToolTip.Tip="Coffre à mots de passe (identifiants réutilisables)">
+                                <ui:ToolIcon Source="Key_16x" Width="16" Height="16" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Arbre de connexions : icônes 16 px colorées -->
+                    <Border Grid.Row="2"
+                            Background="{StaticResource TreeBackgroundBrush}"
+                            BorderBrush="{StaticResource PaneBorderBrush}"
+                            BorderThickness="0,0,1,0">
+                        <TreeView x:Name="ConnectionTree"
+                                  ItemsSource="{Binding TreeRoots}"
+                                  SelectedItem="{Binding SelectedNode}"
+                                  DoubleTapped="OnTreeDoubleTapped"
+                                  PointerReleased="OnTreePointerReleased"
+                                  x:CompileBindings="False">
+                            <TreeView.ItemTemplate>
+                                <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="vm:ConnectionNodeViewModel">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Image Source="{Binding IconImage}" Width="16" Height="16"
+                                               VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </TreeDataTemplate>
+                            </TreeView.ItemTemplate>
+                            <TreeView.Styles>
+                                <Style Selector="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded}" />
+                                    <Setter Property="IsVisible" Value="{Binding IsVisible}" />
+                                </Style>
+                            </TreeView.Styles>
+                            <!-- Menu contextuel : clic droit -->
+                            <TreeView.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Ouvrir" Click="OnCtxOpen" />
+                                    <MenuItem Header="Éditer…" Click="OnCtxEdit" />
+                                    <Separator />
+                                    <MenuItem Header="Ajouter une connexion" Click="OnCtxAddConnection" />
+                                    <MenuItem Header="Ajouter un dossier" Click="OnCtxAddFolder" />
+                                    <MenuItem Header="Dupliquer" Click="OnCtxDuplicate" />
+                                    <Separator />
+                                    <MenuItem Header="Supprimer" Click="OnCtxDelete" />
+                                </ContextMenu>
+                            </TreeView.ContextMenu>
+                        </TreeView>
+                    </Border>
+
+                    <!-- Champ de recherche (21 px, comme la barre Search de mRemoteNG) -->
+                    <Border Grid.Row="3"
+                            Background="{StaticResource TreeBackgroundBrush}"
+                            BorderBrush="{StaticResource PaneBorderBrush}"
+                            BorderThickness="0,1,1,1"
+                            Padding="2,1">
+                        <Grid ColumnDefinitions="20,*">
+                            <ui:ToolIcon Source="Search_16x" Width="16" Height="16"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1"
+                                     Height="24"
+                                     Padding="6,2"
+                                     VerticalContentAlignment="Center"
+                                     PlaceholderText="Rechercher…"
+                                     Text="{Binding SearchText, Mode=TwoWay}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Séparateur horizontal entre Connexions et Config -->
+                <GridSplitter Grid.Row="1"
+                              x:Name="LeftHorizontalSplitter"
+                              ResizeDirection="Rows"
+                              Height="3" MinHeight="3" MinWidth="3"
+                              HorizontalAlignment="Stretch"
+                              Background="{StaticResource PaneBorderBrush}"
+                              Cursor="SizeNorthSouth" />
+
+                <!-- Panneau Session (infos dynamiques de la session en cours) -->
+                <Grid Grid.Row="2" x:Name="ConfigRow" RowDefinitions="Auto,*">
+
+                    <Border Grid.Row="0" Classes="PanelCaption">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Theme="{StaticResource FlatIconButton}"
+                                    Content="✕" Foreground="White"
+                                    FontSize="12" Margin="4,0,0,0"
+                                    Click="OnHideConfigClick"
+                                    ToolTip.Tip="Masquer le panneau Session" />
+                            <TextBlock DockPanel.Dock="Right" Text="·················"
+                                       Foreground="#99FFFFFF" FontSize="9" Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="Session" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <Border Grid.Row="1"
+                            Background="{StaticResource ListBackgroundBrush}"
+                            BorderBrush="{StaticResource PaneBorderBrush}"
+                            BorderThickness="0,0,1,1">
+                        <views:SessionInfoView x:Name="SessionPanel"
+                                               DataContext="{Binding SessionInfo}" />
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Séparateur vertical : bandeau / zone d'onglets -->
+            <GridSplitter Grid.Column="1"
+                          x:Name="LeftVerticalSplitter"
+                          ResizeDirection="Columns"
+                          Width="3" MinWidth="3" MinHeight="3"
+                          VerticalAlignment="Stretch"
+                          Background="{StaticResource PaneBorderBrush}"
+                          Cursor="SizeWestEast" />
+
+            <!-- ===== Onglets de session (compacts : icône 16 px + titre court + ✕) ===== -->
+            <Grid Grid.Column="2" Background="{StaticResource EnvBrush}">
+                <TabControl x:Name="SessionTabs"
+                            Margin="0" Padding="0"
+                            Background="{StaticResource EnvBrush}"
+                            ItemContainerTheme="{StaticResource DocumentTabItem}"
+                            ItemsSource="{Binding OpenTabs}"
+                            SelectedItem="{Binding SelectedTab}"
+                            PointerReleased="OnTabsPointerReleased"
+                            x:CompileBindings="False">
+                    <TabControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TabViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Image Source="{Binding IconImage}" Width="16" Height="16"
+                                       VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}"
+                                           VerticalAlignment="Center"
+                                           MaxWidth="{Binding $parent[TabControl].DataContext.Options.TabTitleMaxWidth}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding Title}" />
+                                <Button Theme="{StaticResource FlatIconButton}"
+                                        Content="✕" FontSize="9"
+                                        VerticalAlignment="Center"
+                                        Foreground="#505050"
+                                        ToolTip.Tip="Fermer l'onglet"
+                                        Command="{Binding $parent[TabControl].DataContext.CloseTabCommand}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </TabControl.ItemTemplate>
+                    <TabControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:TabViewModel">
+                            <ContentControl Content="{Binding Session}" />
+                        </DataTemplate>
+                    </TabControl.ContentTemplate>
+                    <!-- Menu contextuel des onglets -->
+                    <TabControl.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Fermer l'onglet" Click="OnCtxCloseTab" />
+                            <MenuItem Header="Fermer les autres" Click="OnCtxCloseOtherTabs" />
+                        </ContextMenu>
+                    </TabControl.ContextMenu>
+                </TabControl>
+
+                <!-- État vide : aucun onglet -->
+                <StackPanel IsVisible="{Binding HasNoOpenTabs}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8"
+                            Opacity="0.6">
+                    <TextBlock Text="Aucune session ouverte" FontSize="14"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Double-cliquez sur une connexion dans l'arbre pour l'ouvrir."
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

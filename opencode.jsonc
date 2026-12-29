@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Contexte local optionnel (brief de session, accès au poste de test) —
+  // fichier gitignoré, jamais commité : absent des autres clones, il est ignoré.
+  "instructions": ["PROMPT_SESSION.md"],
+  "watcher": {
+    "ignore": [
+      "upstream/**",
+      "publish/**",
+      "**/bin/**",
+      "**/obj/**",
+      "packaging/deb/usr/lib/**",
+      "packaging/dist/**",
+      "packaging/flatpak/build/**",
+      ".flatpak-builder/**",
+      "docs/*.png"
+    ]
+  }
+}
