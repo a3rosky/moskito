@@ -50,6 +50,7 @@ pub mod redirections;
 pub mod error;
 pub mod frame;
 pub mod gfx;
+mod redim;
 
 use std::fmt;
 

@@ -37,7 +37,7 @@
       <div class="dropdown" id="dd-session">
         <div class="item" data-act="Se connecter"><span>▶ Se connecter</span><span class="k">Entrée</span></div>
         <div class="item" data-act="Déconnecter"><span>⏹ Déconnecter</span></div>
-        <div class="item" data-act="Fichiers (SFTP)"><span>📁 Fichiers (SFTP)…</span></div>
+        <div class="item" data-act="Fichiers"><span>📁 Fichiers…</span></div>
         <div class="item" data-act="Connexion rapide…"><span>⚡ Connexion rapide…</span></div>
         <div class="item" data-act="Identifiants du coffre…"><span>🔑 Identifiants du coffre…</span></div>
         <div class="item" data-act="Verrouiller le coffre"><span>🔒 Verrouiller le coffre</span></div>
@@ -79,7 +79,7 @@
     </div>
     <div class="spacer"></div>
     <div class="topicons">
-      <button type="button" class="ic ic-sftp" data-act="Fichiers (SFTP)" title="Fichiers (SFTP) de la connexion SSH sélectionnée">📁 <span>SFTP</span></button>
+      <button type="button" class="ic ic-sftp" data-act="Fichiers" title="Fichiers de la session affichée, sinon de la connexion sélectionnée">📁 <span>Fichiers</span></button>
       <button type="button" class="ic ic-coffre" data-act="Identifiants du coffre…" title="Identifiants du coffre">🔑 <span>Coffre</span></button>
       <div class="ic" data-act="Paramètres" title="Paramètres">⚙</div>
       <div class="win-controls">
@@ -101,13 +101,13 @@
           <input class="search" id="search" placeholder="🔍  Rechercher (nom, hôte, utilisateur)…">
           <div class="depot-racine" id="depot-racine">⤒ Déposer ici pour placer à la racine</div>
         </div>
-        <div class="tree" id="tree"></div>
+        <div class="tree" id="tree" translate="no"></div>
       </div>
 
       <div class="split-h" id="split-props" title="Redimensionner"></div>
 
       <div class="panel props">
-        <div class="panel-head"><span class="dot"></span>Propriétés · <span id="prop-title">user-demo</span><div class="adv-btn" id="adv-btn" title="Propriétés avancées">⚙</div></div>
+        <div class="panel-head"><span class="dot"></span>Propriétés · <span id="prop-title" translate="no">user-demo</span><div class="adv-btn" id="adv-btn" title="Propriétés avancées">⚙</div></div>
         <div class="sect">Connexion</div>
         <div class="field"><label>Nom</label><input id="f-name" value="user-demo"></div>
         <div class="field"><label>Type</label><select id="f-proto"></select></div>
@@ -234,6 +234,13 @@
       <div class="set-page" data-page="appearance">
         <div class="set-h">Apparence</div>
         <div class="set-hsub">Thème, densité et rendu de l'interface.</div>
+        <div class="card">
+          <div class="ctitle">Langue</div>
+          <div class="srow">
+            <div class="lbl"><b translate="no">Langue · Language</b><span>Français, ou anglais. Les noms et valeurs que vous avez saisis ne changent pas.</span></div>
+            <div class="seg" data-opt="Language" data-valeurs="fr|en" translate="no"><div class="on">Français</div><div>English</div></div>
+          </div>
+        </div>
         <div class="card">
           <div class="ctitle">Thème</div>
           <div class="themes" data-opt="Theme">
@@ -410,13 +417,31 @@
             <div class="lbl"><b>Mode de synchronisation</b></div>
             <div class="seg" data-opt="SyncMode" data-valeurs="Off|Folder|Server"><div>Désactivé</div><div class="on">Dossier partagé</div><div>Serveur Moskito</div></div>
           </div>
-          <div class="srow">
-            <div class="lbl"><b>Dossier partagé</b><span>Drive, Nextcloud, Syncthing… les fichiers .blob y sont déposés.</span></div>
+          <div class="srow" data-mode-sync="Folder">
+            <div class="lbl"><b>Dossier partagé</b><span>Drive, Nextcloud, Syncthing… le coffre moskito.dat y est déposé.</span></div>
             <input class="inp2" value="~/Partage/Moskito" data-opt="SyncFolder">
           </div>
           <div class="srow">
             <div class="lbl"><b>Chiffrement</b><span>Vos connexions et identifiants sont chiffrés avec le mot de passe du coffre — rien de lisible ne transite ni ne se stocke.</span></div>
             <div class="sel" style="pointer-events:none">Mot de passe du coffre<span class="car">🔒</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Serveur Moskito</div>
+          <div class="srow">
+            <div class="lbl"><span>Utilisé quand le mode « Serveur Moskito » est choisi ci-dessus.</span></div>
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Adresse du serveur</b><span>Celle de votre serveur de synchro, port compris.</span></div>
+            <input class="inp2" data-opt="SyncServerUrl" placeholder="https://serveur.demo.example:5210" spellcheck="false">
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Jeton du serveur</b><span>Conservé chiffré. Vide : le jeton enregistré est gardé.</span></div>
+            <input class="inp2" type="password" data-opt="SyncToken" autocomplete="off">
+          </div>
+          <div class="srow">
+            <div class="lbl"><b>Essai de la connexion</b><span id="sync-essai-res" role="status">Les deux postes ouvrent leur coffre avec le même mot de passe.</span></div>
+            <div class="btn ghost" id="sync-essai" data-action="sync-essai">Tester</div>
           </div>
         </div>
         <div class="card">
@@ -458,6 +483,13 @@
             <div class="lbl"><b>Dossier des sauvegardes</b></div>
             <input class="inp2" value="" placeholder="Dossier « Backups » à côté du coffre" data-opt="BackupFolder">
           </div>
+        </div>
+        <div class="card">
+          <div class="ctitle">Restaurer</div>
+          <div class="srow">
+            <div class="lbl"><b>Revenir à une copie</b><span>Connexions et identifiants reprennent leur contenu d'alors ; l'état actuel est gardé à côté du coffre.</span></div>
+          </div>
+          <div id="copies" class="copies"></div>
         </div>
         <div class="card">
           <div class="ctitle">Import / Export</div>
@@ -587,7 +619,7 @@
   </div>
 </div>
 
-<!-- Fichiers (SFTP) : ce poste et le serveur -->
+<!-- Fichiers (SFTP ou partage Windows) : ce poste et le serveur -->
 <div class="fichiers" id="fichiers">
   <div class="fic-barre">
     <h3 id="fic-titre">Fichiers</h3>
@@ -598,21 +630,24 @@
       <div class="fic-tete"><b>Ce poste</b><input class="inp2 fic-chemin" spellcheck="false" aria-label="Chemin, ce poste"></div>
       <div class="fic-outils"><div class="btn ghost" data-fic="parent">↑ Parent</div><div class="btn ghost" data-fic="actualiser">⟳ Actualiser</div><div class="btn ghost" data-fic="dossier">+ Dossier</div><div class="btn ghost" data-fic="fichier">+ Fichier</div><div class="btn ghost" data-fic="modifier">Ouvrir</div><div class="btn ghost" data-fic="renommer">Renommer</div><div class="btn ghost" data-fic="supprimer">Supprimer</div></div>
       <div class="fic-cols"><span class="fic-nom">Nom</span><span class="fic-taille">Taille</span><span class="fic-date">Modifié</span><span class="fic-droits">Droits</span></div>
-      <div class="fic-liste"></div>
+      <div class="fic-liste" translate="no"></div>
     </section>
     <div class="fic-milieu">
       <div class="btn primary" id="fic-vers-distant" title="Copier la sélection vers le serveur">Envoyer →</div>
       <div class="btn primary" id="fic-vers-local" title="Copier la sélection vers ce poste">← Récupérer</div>
     </div>
     <section class="fic-volet" id="fic-distant">
-      <div class="fic-tete"><b>Serveur</b><input class="inp2 fic-chemin" spellcheck="false" aria-label="Chemin, serveur"></div>
+      <div class="fic-tete"><b translate="no">Serveur</b><input class="inp2 fic-chemin" spellcheck="false" aria-label="Chemin, serveur"></div>
       <div class="fic-outils"><div class="btn ghost" data-fic="parent">↑ Parent</div><div class="btn ghost" data-fic="actualiser">⟳ Actualiser</div><div class="btn ghost" data-fic="dossier">+ Dossier</div><div class="btn ghost" data-fic="fichier">+ Fichier</div><div class="btn ghost" data-fic="modifier">Ouvrir</div><div class="btn ghost" data-fic="renommer">Renommer</div><div class="btn ghost" data-fic="supprimer">Supprimer</div><div class="btn ghost" data-fic="droits">Droits</div></div>
       <div class="fic-cols"><span class="fic-nom">Nom</span><span class="fic-taille">Taille</span><span class="fic-date">Modifié</span><span class="fic-droits">Droits</span></div>
-      <div class="fic-liste"></div>
+      <div class="fic-liste" translate="no"></div>
     </section>
   </div>
   <div class="fic-pied">
-    <span id="fic-etat"></span>
+    <div class="fic-suivi">
+      <span id="fic-etat"></span>
+      <div class="fic-jauge" id="fic-jauge" hidden><i></i></div>
+    </div>
     <div class="btn ghost" id="fic-arreter" style="display:none">Arrêter</div>
   </div>
 </div>
@@ -693,6 +728,8 @@
 </template>
 
   <script src="fichiers.js"></script>
+  <script src="langue.js"></script>
+  <script src="partage.js"></script>
   <script src="outils.js"></script>
   <script src="identifiants.js"></script>
   <script src="app.js"></script>

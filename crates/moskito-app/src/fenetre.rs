@@ -275,9 +275,12 @@ mod zone {
         let (largeur, hauteur) = rgba.dimensions();
         let icone = Icon::from_rgba(rgba.into_raw(), largeur, hauteur).ok()?;
         let menu = Menu::new();
-        menu.append(&MenuItem::with_id(OUVRIR, "Ouvrir Moskito", true, None))
+        // La langue choisie au moment où l'icône est créée.
+        let anglais = moskito_core::options::AppOptions::load().language == "en";
+        let (ouvrir, quitter) = if anglais { ("Open Moskito", "Quit") } else { ("Ouvrir Moskito", "Quitter") };
+        menu.append(&MenuItem::with_id(OUVRIR, ouvrir, true, None))
             .ok()?;
-        menu.append(&MenuItem::with_id(QUITTER, "Quitter", true, None))
+        menu.append(&MenuItem::with_id(QUITTER, quitter, true, None))
             .ok()?;
         let choix = envoyer.clone();
         MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
@@ -320,58 +323,6 @@ fn creer_fenetre(
     constructeur.build(event_loop)
 }
 
-/// Fait occuper à la fenêtre toute la **zone de travail** de l'écran
-/// (l'écran moins la barre des tâches) — la barre reste visible.
-///
-/// Sous Windows, les fenêtres sans décorations couvrent la barre des tâches
-/// quand on les agrandit : le rectangle de la zone de travail est donc posé
-/// explicitement via l'API Win32 (`GetMonitorInfoW` → `rcWork`). Les marges
-/// invisibles (ombre DWM) entre rectangle extérieur et zone cliente sont
-/// mesurées puis déduites pour que le bord **visible** tombe pile sur la
-/// barre des tâches.
-#[cfg(target_os = "windows")]
-fn plein_ecran_zone_travail(fenetre: &tao::window::Window) {
-    use tao::platform::windows::WindowExtWindows;
-    use windows_sys::Win32::Foundation::{HWND, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
-
-    unsafe {
-        let hwnd = fenetre.hwnd() as HWND;
-        let moniteur = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        let mut info: MONITORINFO = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(moniteur, &mut info) == 0 {
-            fenetre.set_maximized(true);
-            return;
-        }
-        let zone = info.rcWork;
-
-        // Marges invisibles (ombre DWM) : extérieur − zone cliente.
-        let mut ext: RECT = std::mem::zeroed();
-        let mut interne: RECT = std::mem::zeroed();
-        GetWindowRect(hwnd, &mut ext);
-        GetClientRect(hwnd, &mut interne);
-        let marge_l = (ext.right - ext.left) - (interne.right - interne.left);
-        let marge_h = (ext.bottom - ext.top) - (interne.bottom - interne.top);
-
-        fenetre.set_maximized(false);
-        fenetre.set_outer_position(PhysicalPosition::new(zone.left, zone.top));
-        fenetre.set_inner_size(PhysicalSize::new(
-            ((zone.right - zone.left) - marge_l).max(1) as u32,
-            ((zone.bottom - zone.top) - marge_h).max(1) as u32,
-        ));
-    }
-}
-
-/// Repli non Windows : l'agrandedissement natif respecte les panneaux.
-#[cfg(not(target_os = "windows"))]
-fn plein_ecran_zone_travail(fenetre: &tao::window::Window) {
-    fenetre.set_maximized(true);
-}
-
 /// Ce que la bascule demande à la fenêtre (isolé pour être testé).
 trait Geometrie {
     fn est_agrandie(&self) -> bool;
@@ -403,7 +354,10 @@ impl Geometrie for tao::window::Window {
         self.is_maximized()
     }
     fn agrandir(&self) {
-        plein_ecran_zone_travail(self);
+        // L'agrandissement du système : sous Windows, `tao` borne une fenêtre
+        // sans décorations à la zone de travail. La placer à la main laissait
+        // tout autour la largeur de ses marges invisibles.
+        self.set_maximized(true);
     }
     fn desagrandir(&self) {
         self.set_maximized(false);

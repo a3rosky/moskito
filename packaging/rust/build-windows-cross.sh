@@ -11,7 +11,7 @@
 #
 # Sortie : packaging/dist/moskito-<version>-win-x64.zip (même nom que le build
 #          natif : les deux produisent le même artefact portable).
-#          L'installateur Inno Setup se construit sur Windows (moskito-rust.iss).
+#          Avec makensis (paquet nsis), aussi moskito-<version>-win-x64-setup.exe.
 #
 # Variables : MOSKITO_VERSION, CARGO (voir build-linux.sh).
 # Idempotent : relançable à tout moment, les sorties sont remplacées.
@@ -106,6 +106,12 @@ if grep -a -q -F "$HOME/" "$BIN"; then
     exit 1
 fi
 
+# Sans icône dans le fichier, l'épingle de la barre des tâches reste vide.
+if x86_64-w64-mingw32-objdump -p "$BIN" | grep -q '0000000000000000 00000000 Resource Directory'; then
+    echo "ERREUR : Moskito.exe n'embarque pas d'icône." >&2
+    exit 1
+fi
+
 # --- Archive zip portable --------------------------------------------------- #
 echo "== 2/2 archive zip =="
 mkdir -p "$DIST"
@@ -138,3 +144,15 @@ else
 fi
 echo "Terminé : $ZIP"
 bash packaging/rust/ranger.sh "$ZIP"
+
+# --- Installateur ----------------------------------------------------------- #
+if command -v makensis >/dev/null 2>&1; then
+    SETUP="$DIST/moskito-$VERSION-win-x64-setup.exe"
+    rm -f "$SETUP"
+    makensis -V2 -DVERSION="$VERSION" -DSOURCE="$STAGE/moskito-$VERSION" \
+        -DSORTIE="$ROOT/$SETUP" packaging/windows/moskito.nsi
+    echo "Terminé : $SETUP"
+    bash packaging/rust/ranger.sh "$SETUP"
+else
+    echo "makensis absent (paquet nsis) : installateur setup.exe non produit." >&2
+fi

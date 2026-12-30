@@ -20,7 +20,8 @@
 //! non géré (NTLM oui), redirections de serveur refusées avec un message
 //! explicite. Si le canal de contrôle d'affichage du serveur n'est pas
 //! disponible, un changement de résolution provoque une **reconnexion
-//! transparente** avec la nouvelle taille.
+//! transparente** avec la nouvelle taille, après un court délai (le canal est
+//! annoncé peu après l'ouverture). Une taille inchangée ne fait rien.
 
 use std::fmt;
 use std::future::Future;
@@ -29,6 +30,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use crate::redim::{Redimension, Suite};
 use crate::redirections;
 use ironrdp_cliprdr::backend::ClipboardMessage;
 use ironrdp_cliprdr::CliprdrClient;
@@ -755,6 +757,7 @@ async fn session_active(
     }
 
     let mut collecteur = CollecteurMaj::default();
+    let mut redim = Redimension::default();
     let mut maintien = tokio::time::interval_at(
         tokio::time::Instant::now() + INTERVALLE_MAINTIEN,
         INTERVALLE_MAINTIEN,
@@ -788,19 +791,8 @@ async fn session_active(
                             .map_err(ErreurRdp::depuis_session)?
                     }
                     Some(Commande::Redimensionnement { largeur, hauteur }) => {
-                        let (largeur, hauteur) = frame::ajuster_taille(largeur, hauteur);
-                        match actif.encode_resize(u32::from(largeur), u32::from(hauteur), None, None) {
-                            Some(Ok(trame)) => {
-                                ecrivain
-                                    .write_all(&trame)
-                                    .await
-                                    .map_err(|e| ErreurRdp::depuis_session(format!("envoi du redimensionnement ({e})")))?;
-                                Vec::new()
-                            }
-                            // Pas de canal de contrôle d'affichage : reconnexion
-                            // avec la nouvelle résolution (comme mstsc).
-                            _ => return Ok(Reprise::Reconnexion { largeur, hauteur }),
-                        }
+                        redim.demander(largeur, hauteur, std::time::Instant::now());
+                        Vec::new()
                     }
                 }
             }
@@ -829,15 +821,19 @@ async fn session_active(
                     .map_err(ErreurRdp::depuis_session)?
             }
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(echeance)), if !collecteur.est_vide() => {
-                if let Some(rect) = collecteur.vider(std::time::Instant::now()) {
+                let mut plein = false;
+                for rect in collecteur.vider(std::time::Instant::now()) {
                     // Ne jamais bloquer ici : si l'interface ne suit pas, la boucle
                     // cesserait de lire le socket et le serveur couperait la session
                     // (~30 s). La zone est remise dans le collecteur et relue plus
                     // tard depuis l'image du moteur (rien n'est perdu).
                     if !emettre_mise_a_jour(&image, rect, evenements) {
                         collecteur.ajouter(rect);
-                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                        plein = true;
                     }
+                }
+                if plein {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
                 Vec::new()
             }
@@ -850,6 +846,27 @@ async fn session_active(
             collecteur.vider_sans_delai();
             emettre(evenements, annonce).await;
             collecteur.ajouter(Rectangle::new(0, 0, image.width(), image.height()));
+        }
+
+        // Relu à chaque tour : le canal d'affichage est annoncé après
+        // l'ouverture, et la ronde garantit un passage à l'échéance.
+        let pret = actif.display_control_capabilities().is_some();
+        match redim.suite((image.width(), image.height()), pret, std::time::Instant::now()) {
+            Suite::Rien => {}
+            Suite::Envoyer(largeur, hauteur) => {
+                if let Some(trame) = actif.encode_resize(u32::from(largeur), u32::from(hauteur), None, None) {
+                    let trame = trame.map_err(ErreurRdp::depuis_session)?;
+                    ecrivain
+                        .write_all(&trame)
+                        .await
+                        .map_err(|e| ErreurRdp::depuis_session(format!("envoi du redimensionnement ({e})")))?;
+                }
+            }
+            // Pas de canal de contrôle d'affichage : reconnexion avec la
+            // nouvelle résolution (comme mstsc).
+            Suite::Reconnecter(largeur, hauteur) => {
+                return Ok(Reprise::Reconnexion { largeur, hauteur });
+            }
         }
 
         for sortie in sorties {

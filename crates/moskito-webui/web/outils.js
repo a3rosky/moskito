@@ -119,7 +119,7 @@ function commandesPalette() {
     ["Connexion rapide…", () => connexionRapide(null)],
     ["Nouvelle connexion", () => executerAction("Nouvelle connexion")],
     ["Nouveau dossier", () => executerAction("Nouveau dossier")],
-    ["Fichiers (SFTP) de la connexion sélectionnée", () => ouvrirSftp(SELECTION)],
+    ["Fichiers de la session affichée", () => executerAction("Fichiers")],
     ["Verrouiller le coffre", verrouillerCoffre],
     ["Identifiants du coffre", () => ouvrirIdentifiants()],
     ["Paramètres", ouvrirParametres],
@@ -202,21 +202,22 @@ function validerPalette(i) {
 
 /* --- vue partagée --- */
 
-let PARTAGE = 1;       // nombre de vues : 1, 2, 3 ou 4 (grille)
-let VUES = [];         // sessions affichées, dans l'ordre des cases
+let PARTAGE = "1";     // disposition : "1", "2", "2v", "3" ou "4" (grille)
+let VUES = [];         // session de chaque volet, null si le volet est vide
 
-function choisirPartage(n) {
-  PARTAGE = n;
-  VUES = [];
+function choisirPartage(cle) {
+  PARTAGE = cle;
+  VUES = placer(VUES, nombreDeVolets(cle), SESSIONS, SESSIONS[ONGLET_ACTIF], null, true);
   activerSession(Math.max(ONGLET_ACTIF, 0));
 }
 
-/* Les quatre dispositions, dessinées dans le même cadre. */
+/* Les dispositions, dessinées dans le même cadre. */
 const CHOIX_VUES = [
-  [1, "Une seule session", ""],
-  [2, "Deux sessions côte à côte", "M12 3v14"],
-  [3, "Trois sessions côte à côte", "M8.7 3v14M15.3 3v14"],
-  [4, "Quatre sessions en grille (2 × 2)", "M12 3v14M2 10h20"],
+  ["1", "Une seule session", ""],
+  ["2", "Deux sessions côte à côte", "M12 3v14"],
+  ["2v", "Deux sessions l'une au-dessus de l'autre", "M2 10h20"],
+  ["3", "Trois sessions côte à côte", "M8.7 3v14M15.3 3v14"],
+  ["4", "Quatre sessions en grille (2 × 2)", "M12 3v14M2 10h20"],
 ];
 
 function boutonsVues() {
@@ -224,6 +225,7 @@ function boutonsVues() {
   vues.className = "vues";
   vues.setAttribute("role", "group");
   vues.setAttribute("aria-label", "Affichage des sessions");
+  if (SESSIONS.length > 1) vues.appendChild(boutonSessions());
   CHOIX_VUES.forEach(([n, titre, traits]) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -244,9 +246,47 @@ function boutonsVues() {
   return vues;
 }
 
+/* Liste des sessions ouvertes, pour les retrouver quand les onglets débordent. */
+function boutonSessions() {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "vue-choix liste-sessions";
+  b.setAttribute("aria-label", "Sessions ouvertes");
+  b.setAttribute("aria-haspopup", "true");
+  b.textContent = "▾ " + SESSIONS.length;
+  b.addEventListener("mousedown", (e) => e.preventDefault());
+  b.addEventListener("mouseenter", () => montrerBulle(b, "Sessions ouvertes"));
+  b.addEventListener("mouseleave", cacherBulle);
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cacherBulle();
+    ouvrirSessions(b);
+  });
+  return b;
+}
+
+function ouvrirSessions(ancre) {
+  fermerListe();
+  const menu = document.createElement("div");
+  menu.className = "selmenu";
+  SESSIONS.forEach((s, i) => {
+    const item = document.createElement("div");
+    item.className = "item" + (i === ONGLET_ACTIF ? " on" : "");
+    item.textContent = (s.proto || "?") + " · " + s.nom;
+    item.addEventListener("click", () => { fermerListe(); activerSession(SESSIONS.indexOf(s)); });
+    menu.appendChild(item);
+  });
+  document.body.appendChild(menu);
+  const r = ancre.getBoundingClientRect();
+  menu.style.left = Math.max(6, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = r.bottom + 4 + "px";
+  // Un clic ailleurs referme la liste.
+  document.addEventListener("click", fermerListe, { once: true });
+}
+
 /** Entrée, Espace et Tab sur un de ces boutons ne partent pas vers la session. */
 function toucheDeBoutonVue(e) {
-  return !!(e.target.closest && e.target.closest(".vues, .ic-coffre, .ic-sftp, .champ-btn, .bascule-herite")) &&
+  return !!(e.target.closest && e.target.closest(".vues, .volet-vide, .ic-coffre, .ic-sftp, .champ-btn, .bascule-herite")) &&
     (e.key === "Enter" || e.key === " " || e.key === "Tab");
 }
 
@@ -268,24 +308,13 @@ function cacherBulle() {
   if (bulle) bulle.remove();
 }
 
-/** Répartit les sessions dans les cases ; la session active en occupe une. */
+/** Répartit les sessions dans les volets et dessine les volets vides. */
 function disposerVues(precedente) {
   const zone = $("#session");
   const active = SESSIONS[ONGLET_ACTIF];
-  const cases = Math.min(PARTAGE, SESSIONS.length);
-  VUES = VUES.filter((s) => SESSIONS.includes(s)).slice(0, cases);
-  if (active && !VUES.includes(active)) {
-    const rang = VUES.indexOf(precedente);
-    if (VUES.length < cases) VUES.push(active);
-    else VUES[rang >= 0 ? rang : 0] = active;
-  }
-  for (const s of SESSIONS) {
-    if (VUES.length >= cases) break;
-    if (!VUES.includes(s)) VUES.push(s);
-  }
-  // Les cases suivent l'ordre des onglets.
-  VUES.sort((a, b) => SESSIONS.indexOf(a) - SESSIONS.indexOf(b));
-  zone.className = "session" + (cases > 1 ? " partage p" + PARTAGE : "");
+  VUES = placer(VUES, nombreDeVolets(PARTAGE), SESSIONS, active, precedente, false);
+  const partage = VUES.length > 1 && SESSIONS.length > 0;
+  zone.className = "session" + (partage ? " partage p" + PARTAGE : "");
   SESSIONS.forEach((s) => {
     const rang = VUES.indexOf(s);
     s.vue.classList.toggle("active", rang >= 0);
@@ -293,12 +322,117 @@ function disposerVues(precedente) {
     s.vue.style.order = rang;
     if (!s.vue.dataset.suivie) {
       s.vue.dataset.suivie = "1";
-      // Cliquer dans une case lui donne le clavier.
+      // Cliquer dans un volet lui donne le clavier.
       s.vue.addEventListener("mousedown", () => {
         const i = SESSIONS.indexOf(s);
         if (i >= 0 && i !== ONGLET_ACTIF) activerSession(i);
       }, true);
     }
+  });
+  $$(".volet-vide", zone).forEach((el) => el.remove());
+  if (partage) VUES.forEach((s, rang) => { if (!s) zone.appendChild(voletVide(rang)); });
+}
+
+/** Met une session dans un volet et lui donne le clavier. */
+function placerDansVolet(s, rang) {
+  VUES = deposer(VUES, s, rang);
+  activerSession(SESSIONS.indexOf(s));
+}
+
+/* Un volet sans session propose celles qui ne sont pas affichées. */
+function voletVide(rang) {
+  const volet = document.createElement("div");
+  volet.className = "volet-vide";
+  volet.style.order = rang;
+  volet.dataset.rang = rang;
+  const titre = document.createElement("b");
+  titre.textContent = "Volet vide";
+  volet.appendChild(titre);
+  const bouton = (texte, agir) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn ghost";
+    b.textContent = texte;
+    b.addEventListener("click", agir);
+    volet.appendChild(b);
+  };
+  for (const s of SESSIONS) {
+    if (!VUES.includes(s)) bouton((s.proto || "?") + " · " + s.nom, () => placerDansVolet(s, rang));
+  }
+  bouton("Ouvrir une connexion…", ouvrirPalette);
+  return volet;
+}
+
+/* Onglet glissé vers la zone des sessions. Des événements de pointeur et non le
+   glisser-déposer HTML5, que la fenêtre Windows ne transmet pas toujours. */
+function viseeDe(x, y) {
+  const barre = $("#tabs").getBoundingClientRect();
+  if (x >= barre.left && x <= barre.right && y >= barre.top && y <= barre.bottom) {
+    const cadres = $$("#tabs .tab").map((t) => t.getBoundingClientRect());
+    const rang = rangInsertion(cadres.map((c) => c.left + c.width / 2), x);
+    const trait = rang < cadres.length ? cadres[rang].left - 3 : cadres[cadres.length - 1].right + 1;
+    return { onglet: rang, cadre: [trait, barre.top + 3, 0, barre.height - 6] };
+  }
+  const zone = $("#session");
+  const r = zone.getBoundingClientRect();
+  if (x < r.left || y < r.top || x > r.right || y > r.bottom) return null;
+  if (!zone.classList.contains("partage")) {
+    const bord = bordVise(x - r.left, y - r.top, r.width, r.height);
+    if (!bord) return null;
+    const l = bord === "gauche" || bord === "droite" ? r.width / 2 : r.width;
+    const h = bord === "haut" || bord === "bas" ? r.height / 2 : r.height;
+    return { bord, cadre: [bord === "droite" ? r.right - l : r.left, bord === "bas" ? r.bottom - h : r.top, l, h] };
+  }
+  for (const el of $$(".view.active, .volet-vide", zone)) {
+    const c = el.getBoundingClientRect();
+    if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) {
+      return { rang: Number(el.style.order), cadre: [c.left, c.top, c.width, c.height] };
+    }
+  }
+  return null;
+}
+
+function rendreGlissable(onglet, s) {
+  onglet.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.classList.contains("x")) return;
+    const depart = [e.clientX, e.clientY];
+    let repere = null;
+    const bouger = (ev) => {
+      if (!repere) {
+        if (Math.hypot(ev.clientX - depart[0], ev.clientY - depart[1]) < 6) return;
+        repere = document.createElement("div");
+        repere.id = "depot";
+        document.body.appendChild(repere);
+      }
+      const v = viseeDe(ev.clientX, ev.clientY);
+      repere.style.display = v ? "block" : "none";
+      if (v) ["left", "top", "width", "height"].forEach((p, i) => { repere.style[p] = v.cadre[i] + "px"; });
+    };
+    const finir = (ev) => {
+      window.removeEventListener("pointermove", bouger);
+      window.removeEventListener("pointerup", finir);
+      window.removeEventListener("pointercancel", finir);
+      if (!repere) return;          // simple clic sur l'onglet
+      repere.remove();
+      const v = ev.type === "pointerup" ? viseeDe(ev.clientX, ev.clientY) : null;
+      if (!v || !SESSIONS.includes(s)) return;
+      if (v.onglet !== undefined) {
+        const active = SESSIONS[ONGLET_ACTIF];
+        SESSIONS.splice(0, SESSIONS.length, ...deplacer(SESSIONS, s, v.onglet));
+        ONGLET_ACTIF = SESSIONS.indexOf(active);
+        rendreOnglets();
+      } else if (v.bord) {
+        const d = diviser(VUES[0] || null, s, v.bord, SESSIONS);
+        PARTAGE = d.cle;
+        VUES = d.cases;
+        activerSession(SESSIONS.indexOf(s));
+      } else {
+        placerDansVolet(s, v.rang);
+      }
+    };
+    window.addEventListener("pointermove", bouger);
+    window.addEventListener("pointerup", finir);
+    window.addEventListener("pointercancel", finir);
   });
 }
 

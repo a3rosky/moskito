@@ -70,6 +70,8 @@ pub struct Modele {
     pub drapeau: Arc<AtomicBool>,
     /// Connexions rapides : jamais enregistrées, oubliées au verrouillage.
     pub rapides: std::collections::HashMap<String, NodeInfo>,
+    /// Nombre de relectures du coffre depuis le lancement.
+    pub revision: u64,
 }
 
 impl Modele {
@@ -101,6 +103,7 @@ impl Modele {
             format_ancien: false,
             drapeau: Arc::new(AtomicBool::new(true)),
             rapides: Default::default(),
+            revision: 0,
         };
         // Mémorisation encore valide : le coffre s'ouvre tout seul.
         // Les tests ne touchent jamais au trousseau du poste.
@@ -337,6 +340,43 @@ impl Modele {
         Ok(copie)
     }
 
+    /// Remplace connexions et identifiants par ceux d'une copie de sécurité.
+    /// L'état remplacé est d'abord gardé à côté du coffre ; le mot de passe
+    /// actuel reste celui du coffre.
+    pub fn restaurer(&mut self, nom: &str, mot_de_passe: Option<&str>) -> Result<(), Restauration> {
+        if self.verrouille {
+            return Err(Restauration::Refus("Le coffre est verrouillé".to_string()));
+        }
+        let chemin = crate::sauvegarde::chemin(&self.chemin_fichier, &self.options, nom)
+            .ok_or_else(|| Restauration::Refus("Copie introuvable".to_string()))?;
+        let contenu = std::fs::read_to_string(chemin)
+            .map_err(|e| Restauration::Refus(format!("Copie illisible : {e}")))?;
+        let coffre = Coffre::dechiffrer(&contenu, mot_de_passe.unwrap_or(&self.mot_de_passe))
+            .map_err(|_| Restauration::MotDePasse)?;
+        if self.change_sur_le_disque() {
+            return Err(Restauration::Refus(
+                "Le coffre a changé sur le disque : rechargez-le d'abord".to_string(),
+            ));
+        }
+        if self.modifie {
+            self.enregistrer().map_err(Restauration::Refus)?;
+        }
+        if self.chemin_fichier.exists() {
+            self.copie_de_secours("avant-restauration").map_err(Restauration::Refus)?;
+        }
+        let arbre = std::mem::replace(&mut self.arbre, coffre.arbre);
+        let identifiants = std::mem::replace(&mut self.identifiants, coffre.identifiants);
+        self.modifie = true;
+        if let Err(e) = self.enregistrer() {
+            self.arbre = arbre;
+            self.identifiants = identifiants;
+            return Err(Restauration::Refus(e));
+        }
+        self.revision += 1;
+        self.message = "Copie de sécurité restaurée.".to_string();
+        Ok(())
+    }
+
     /// Passe le coffre au chiffrement de la 1.5.3, après en avoir gardé une copie.
     pub fn renforcer(&mut self) -> Result<(), String> {
         if self.verrouille {
@@ -405,6 +445,7 @@ impl Modele {
         // Un autre poste a pu le convertir, ou une ancienne version le réécrire.
         self.format_ancien = est_ancien(&contenu);
         self.message = "Coffre rechargé depuis le disque.".to_string();
+        self.revision += 1;
         self.ranger_identifiants();
         Ok(())
     }
@@ -839,6 +880,15 @@ pub struct Identifiants {
     pub mot_de_passe: String,
 }
 
+/// Pourquoi une copie n'a pas été restaurée.
+#[derive(Debug)]
+pub enum Restauration {
+    /// Elle est chiffrée avec un autre mot de passe.
+    MotDePasse,
+    /// Autre refus, avec son explication.
+    Refus(String),
+}
+
 /// Connexion résolue prête à être ouverte.
 pub struct ConnexionEffective {
     /// Identifiant du nœud.
@@ -1048,6 +1098,7 @@ pub(crate) fn modele_de_test() -> Modele {
         format_ancien: false,
         drapeau: Default::default(),
         rapides: Default::default(),
+        revision: 0,
     }
 }
 
@@ -1068,6 +1119,53 @@ mod tests {
         modele.deverrouiller("D3mo-P@ss").expect("création");
         modele.verrouiller_coffre().expect("verrouillage");
         assert!(!modele.premiere_fois);
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn une_copie_se_restaure_et_l_etat_remplace_est_garde() {
+        let mut modele = modele_test();
+        let dossier = std::env::temp_dir().join(format!("moskito-restaure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dossier);
+        modele.chemin_fichier = dossier.join(NOM_FICHIER);
+        modele.options.backup_on_save = true;
+        modele.enregistrer().expect("premier état");
+        let copie = crate::sauvegarde::lister(&modele.chemin_fichier, &modele.options)[0].nom.clone();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        modele.arbre.racine.children.push(NodeInfo::connexion("Exemple A"));
+        modele.enregistrer().expect("second état");
+
+        assert!(matches!(modele.restaurer("../moskito.dat", None), Err(Restauration::Refus(_))));
+        modele.restaurer(&copie, None).expect("restauration");
+        assert!(modele.arbre.racine.children.is_empty());
+        assert_eq!(modele.revision, 1);
+        // Relu depuis le disque, et l'état remplacé reste à côté.
+        modele.recharger().expect("relecture");
+        assert!(modele.arbre.racine.children.is_empty());
+        let secours = std::fs::read_dir(&dossier)
+            .unwrap()
+            .filter_map(|e| Some(e.ok()?.path()))
+            .find(|p| p.to_string_lossy().contains("avant-restauration"))
+            .expect("copie de secours");
+        let contenu = std::fs::read_to_string(secours).unwrap();
+        assert_eq!(Coffre::dechiffrer(&contenu, "D3mo-P@ss").unwrap().arbre.racine.children.len(), 1);
+        let _ = std::fs::remove_dir_all(dossier);
+    }
+
+    #[test]
+    fn une_copie_d_un_ancien_mot_de_passe_le_demande() {
+        let mut modele = modele_test();
+        let dossier = std::env::temp_dir().join(format!("moskito-ancien-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dossier);
+        modele.chemin_fichier = dossier.join(NOM_FICHIER);
+        modele.options.backup_on_save = true;
+        modele.enregistrer().expect("coffre");
+        let copie = crate::sauvegarde::lister(&modele.chemin_fichier, &modele.options)[0].nom.clone();
+        modele.mot_de_passe = "Nouveau-demo-1".to_string();
+        assert!(matches!(modele.restaurer(&copie, None), Err(Restauration::MotDePasse)));
+        modele.restaurer(&copie, Some("D3mo-P@ss")).expect("ancien mot de passe");
+        // Le coffre garde le mot de passe actuel.
+        modele.recharger().expect("relecture avec le nouveau");
         let _ = std::fs::remove_dir_all(dossier);
     }
 

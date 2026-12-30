@@ -52,6 +52,8 @@ pub struct AppOptions {
     // ----- Apparence -----
     /// « Système », « Clair » ou « Sombre ».
     pub theme: String,
+    /// Langue de l'interface : « fr » (défaut) ou « en ».
+    pub language: String,
 
     // ----- Général -----
     /// Confirmation avant suppression d'un nœud.
@@ -190,6 +192,7 @@ impl Default for AppOptions {
         // Mêmes valeurs par défaut que `AppOptions.cs`.
         AppOptions {
             theme: "Système".to_string(),
+            language: "fr".to_string(),
             confirm_delete: true,
             save_on_exit: true,
             show_quick_connect: false,

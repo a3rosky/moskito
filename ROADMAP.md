@@ -9,6 +9,20 @@ des serveurs SSH.
 
 ## Prochaines versions
 
+### 1.5.4 — Retours d'usage
+
+- [x] RDP : plus réactif, onglets sans rafraîchissement ni reconnexion inutile.
+- [x] Windows : fenêtre agrandie sans bord, icône dans `Moskito.exe`.
+- [x] Vue partagée : glisser un onglet pour diviser ou échanger, deux sessions
+  l'une sous l'autre, volets vides où choisir la session.
+- [x] Synchronisation par serveur configurable dans l'application (adresse,
+  jeton, essai), puis éprouvée entre deux postes.
+- [x] Restaurer une sauvegarde depuis l'application.
+- [x] Déplacer les onglets, liste des sessions ouvertes.
+- [x] Installateur Windows `setup.exe`.
+- [x] Interface en français (par défaut) ou en anglais.
+- [x] Fichiers des PC Windows joints en RDP (partage de fichiers).
+
 ### 1.6.0 — Prise de main à distance
 
 Nouvelle conception, à valider : un agent installé sur les postes distants

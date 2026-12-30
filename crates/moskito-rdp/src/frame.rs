@@ -3,8 +3,7 @@
 //! Le moteur de session décode le bureau distant dans une image RGBA ; ce
 //! module expose à l'UI :
 //!
-//! - [`Rectangle`] : rectangle de mise à jour (repère bureau), fusion en boîte
-//!   englobante ;
+//! - [`Rectangle`] : rectangle de mise à jour (repère bureau) et sa fusion ;
 //! - [`FrameBuffer`] : tampon pixels RGBA **compact** (lignes serrées) ;
 //! - [`CollecteurMaj`] : agrégation des rectangles de mise à jour avec
 //!   limitation de débit (~30 im/s) pour ne pas submerger l'UI.
@@ -271,15 +270,29 @@ impl FrameBuffer {
 /// Intervalle minimal entre deux [`crate::RdpEvent::FrameUpdate`] (~30 im/s).
 pub const INTERVALLE_TRAME: Duration = Duration::from_millis(33);
 
+/// Zones gardées séparées entre deux émissions.
+const ZONES_MAX: usize = 4;
+
+/// Pixels inchangés qu'on accepte de renvoyer pour n'émettre qu'une zone.
+const SURPLUS_TOLERE: u64 = 64 * 64;
+
+/// Pixels renvoyés pour rien si `a` et `b` partaient en une seule zone.
+fn surplus(a: &Rectangle, b: &Rectangle) -> u64 {
+    let aire = |r: &Rectangle| u64::from(r.largeur) * u64::from(r.hauteur);
+    aire(&a.fusionner(b)).saturating_sub(aire(a) + aire(b))
+}
+
 /// Agrège les rectangles de mise à jour et limite le débit d'émission.
 ///
-/// Les rectangles reçus entre deux émissions sont fusionnés en une boîte
-/// englobante ; [`CollecteurMaj::vider`] ne renvoie une mise à jour que si
-/// l'intervalle minimal ([`INTERVALLE_TRAME`]) est écoulé depuis l'émission
-/// précédente, afin de ne pas submerger l'UI.
+/// Les rectangles reçus entre deux émissions sont fusionnés quand ils se
+/// touchent ou presque, et gardés séparés sinon (au plus [`ZONES_MAX`]) : deux
+/// petits changements aux deux bouts de l'écran ne le renvoient pas en entier.
+/// [`CollecteurMaj::vider`] ne rend quelque chose que si l'intervalle minimal
+/// ([`INTERVALLE_TRAME`]) est écoulé depuis l'émission précédente, afin de ne
+/// pas submerger l'UI.
 #[derive(Debug, Clone)]
 pub struct CollecteurMaj {
-    en_attente: Option<Rectangle>,
+    en_attente: Vec<Rectangle>,
     derniere_emission: Option<Instant>,
     intervalle: Duration,
 }
@@ -288,7 +301,7 @@ impl CollecteurMaj {
     /// Crée un collecteur avec l'intervalle minimal d'émission donné.
     pub fn new(intervalle: Duration) -> Self {
         CollecteurMaj {
-            en_attente: None,
+            en_attente: Vec::new(),
             derniere_emission: None,
             intervalle,
         }
@@ -296,18 +309,31 @@ impl CollecteurMaj {
 
     /// Vrai si aucune mise à jour n'est en attente.
     pub fn est_vide(&self) -> bool {
-        self.en_attente.is_none()
+        self.en_attente.is_empty()
     }
 
-    /// Ajoute un rectangle de mise à jour (fusionné avec les précédents).
-    pub fn ajouter(&mut self, rect: Rectangle) {
+    /// Ajoute un rectangle de mise à jour.
+    pub fn ajouter(&mut self, mut rect: Rectangle) {
         if rect.est_vide() {
             return;
         }
-        self.en_attente = Some(match self.en_attente {
-            Some(accu) => accu.fusionner(&rect),
-            None => rect,
-        });
+        // La zone grandie peut à son tour en rejoindre une autre.
+        while let Some(i) = self.en_attente.iter().position(|z| surplus(z, &rect) <= SURPLUS_TOLERE) {
+            rect = rect.fusionner(&self.en_attente.swap_remove(i));
+        }
+        self.en_attente.push(rect);
+        while self.en_attente.len() > ZONES_MAX {
+            // La paire la moins coûteuse à réunir.
+            let paires = (0..self.en_attente.len())
+                .flat_map(|i| (i + 1..self.en_attente.len()).map(move |j| (i, j)));
+            let Some((i, j)) =
+                paires.min_by_key(|&(i, j)| surplus(&self.en_attente[i], &self.en_attente[j]))
+            else {
+                break;
+            };
+            let autre = self.en_attente.remove(j);
+            self.en_attente[i] = self.en_attente[i].fusionner(&autre);
+        }
     }
 
     /// Date à laquelle la prochaine émission est possible.
@@ -318,24 +344,25 @@ impl CollecteurMaj {
         }
     }
 
-    /// Émet la mise à jour en attente si l'intervalle est écoulé, sinon `None`.
-    pub fn vider(&mut self, maintenant: Instant) -> Option<Rectangle> {
+    /// Rend les zones en attente si l'intervalle est écoulé, sinon aucune.
+    pub fn vider(&mut self, maintenant: Instant) -> Vec<Rectangle> {
         if maintenant < self.echeance(maintenant) {
-            return None;
+            return Vec::new();
         }
         self.prendre(maintenant)
     }
 
-    /// Émet la mise à jour en attente sans attendre l'intervalle (fin de
-    /// session, redimensionnement…).
-    pub fn vider_sans_delai(&mut self) -> Option<Rectangle> {
+    /// Rend les zones en attente sans attendre l'intervalle (fin de session,
+    /// redimensionnement…).
+    pub fn vider_sans_delai(&mut self) -> Vec<Rectangle> {
         self.prendre(Instant::now())
     }
 
-    fn prendre(&mut self, maintenant: Instant) -> Option<Rectangle> {
-        let rect = self.en_attente.take()?;
-        self.derniere_emission = Some(maintenant);
-        Some(rect)
+    fn prendre(&mut self, maintenant: Instant) -> Vec<Rectangle> {
+        if !self.en_attente.is_empty() {
+            self.derniere_emission = Some(maintenant);
+        }
+        std::mem::take(&mut self.en_attente)
     }
 }
 

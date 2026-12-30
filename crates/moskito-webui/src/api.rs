@@ -749,19 +749,24 @@ pub async fn enregistrer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
     }
 }
 
+/// Faut-il relancer le worker de synchro ?
+pub(crate) fn synchro_changee(avant: &AppOptions, apres: &AppOptions) -> bool {
+    avant.sync_mode != apres.sync_mode
+        || avant.sync_folder != apres.sync_folder
+        || avant.sync_server_url != apres.sync_server_url
+        || avant.sync_token != apres.sync_token
+        || avant.sync_auto != apres.sync_auto
+        || avant.sync_import_on_start != apres.sync_import_on_start
+        || avant.sync_keep_conflict_backup != apres.sync_keep_conflict_backup
+        || avant.sync_check_frequency != apres.sync_check_frequency
+}
+
 /// `PUT /api/options` — enregistre les options.
 pub async fn maj_options(
     State(etat): State<Arc<Etat>>,
     Json(options): Json<AppOptions>,
 ) -> Json<ReponseOk> {
     let mut modele = etat.modele.lock().expect("modèle");
-    let synchro_changee = modele.options.sync_mode != options.sync_mode
-        || modele.options.sync_folder != options.sync_folder
-        || modele.options.sync_server_url != options.sync_server_url
-        || modele.options.sync_auto != options.sync_auto
-        || modele.options.sync_import_on_start != options.sync_import_on_start
-        || modele.options.sync_keep_conflict_backup != options.sync_keep_conflict_backup
-        || modele.options.sync_check_frequency != options.sync_check_frequency;
     let emplacement_change = modele.options.sync_mode != options.sync_mode
         || modele.options.sync_folder != options.sync_folder
         || modele.options.vault_path != options.vault_path;
@@ -770,6 +775,8 @@ pub async fn maj_options(
         options.sync_token = modele.options.sync_token.clone();
     }
     options.sync_token_chiffre = modele.options.sync_token_chiffre.clone();
+    // Comparé une fois le jeton repris : la page ne le renvoie que s'il change.
+    let synchro_changee = synchro_changee(&modele.options, &options);
     modele.options = options;
     modele.proteger_jeton();
     modele.options.save();
@@ -814,9 +821,112 @@ pub async fn coffre_fermer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
     }
 }
 
+/// `GET /api/sauvegardes` — les copies de sécurité du coffre.
+pub async fn sauvegardes(State(etat): State<Arc<Etat>>) -> Json<Vec<crate::sauvegarde::Copie>> {
+    let modele = etat.modele.lock().expect("modèle");
+    Json(crate::sauvegarde::lister(&modele.chemin_fichier, &modele.options))
+}
+
+/// Corps de `POST /api/sauvegardes/restaurer`.
+#[derive(Debug, Deserialize)]
+pub struct DemandeRestauration {
+    /// Nom de la copie.
+    pub nom: String,
+    /// Mot de passe de la copie, s'il diffère de l'actuel.
+    #[serde(default)]
+    pub mot_de_passe: String,
+}
+
+/// `POST /api/sauvegardes/restaurer`.
+pub async fn restaurer_sauvegarde(
+    State(etat): State<Arc<Etat>>,
+    Json(demande): Json<DemandeRestauration>,
+) -> Json<serde_json::Value> {
+    use crate::modele::Restauration;
+    let resultat = {
+        let mut modele = etat.modele.lock().expect("modèle");
+        let mdp = Some(demande.mot_de_passe.as_str()).filter(|m| !m.is_empty());
+        crate::sans_bloquer(|| modele.restaurer(&demande.nom, mdp))
+    };
+    Json(match resultat {
+        Ok(()) => {
+            etat.sync.pousser();
+            serde_json::json!({ "ok": true, "message": "Copie de sécurité restaurée" })
+        }
+        Err(Restauration::MotDePasse) => serde_json::json!({ "ok": true, "mot_de_passe_requis": true }),
+        Err(Restauration::Refus(message)) => serde_json::json!({ "ok": false, "message": message }),
+    })
+}
+
 /// `GET /api/sync/etat` — état et journal de la synchronisation.
 pub async fn sync_etat(State(etat): State<Arc<Etat>>) -> Json<crate::sync::EtatSync> {
-    Json(etat.sync.etat())
+    let mut synchro = etat.sync.etat();
+    synchro.revision = etat.modele.lock().expect("modèle").revision;
+    Json(synchro)
+}
+
+/// Corps de `POST /api/sync/tester`.
+#[derive(Debug, Deserialize)]
+pub struct DemandeEssaiSync {
+    /// Adresse saisie.
+    pub url: String,
+    /// Jeton saisi (vide : celui déjà enregistré pour cette adresse).
+    #[serde(default)]
+    pub jeton: String,
+}
+
+/// `POST /api/sync/tester` — essaie une adresse et un jeton sans rien
+/// enregistrer ni échanger.
+pub async fn sync_tester(
+    State(etat): State<Arc<Etat>>,
+    Json(demande): Json<DemandeEssaiSync>,
+) -> Json<ReponseOk> {
+    let url = demande.url.trim().trim_end_matches('/').to_string();
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return erreur("L'adresse doit commencer par http:// ou https://".to_string());
+    }
+    let mut jeton = demande.jeton.trim().to_string();
+    if jeton.is_empty() {
+        let modele = etat.modele.lock().expect("modèle");
+        if modele.options.sync_server_url.trim().trim_end_matches('/') == url {
+            jeton = modele.options.sync_token.clone();
+        }
+    }
+    if jeton.is_empty() {
+        return erreur("Saisissez le jeton de ce serveur".to_string());
+    }
+    let adresse = url.clone();
+    let essai = tokio::task::spawn_blocking(move || {
+        use moskito_sync::SyncTransport as _;
+        moskito_sync::HttpSyncTransport::new(&adresse, &jeton).list()
+    })
+    .await;
+    match essai {
+        Ok(Ok(blobs)) => {
+            let mut message = "Serveur joignable et jeton accepté. ".to_string();
+            message.push_str(if blobs.iter().any(|b| b.name == "moskito") {
+                "Un coffre y est déjà présent."
+            } else {
+                "Aucun coffre pour l'instant."
+            });
+            let local = ["http://127.0.0.1", "http://localhost", "http://[::1]"];
+            if url.starts_with("http://") && !local.iter().any(|l| url.starts_with(l)) {
+                message.push_str(" Attention : sans https, le jeton circule en clair sur le réseau.");
+            }
+            Json(ReponseOk { ok: true, message: Some(message), action: None })
+        }
+        Ok(Err(e)) => {
+            let detail = e.to_string();
+            erreur(if detail.ends_with("HTTP 401") {
+                "Jeton refusé par le serveur".to_string()
+            } else if detail.contains(": HTTP ") {
+                format!("Cette adresse ne répond pas comme un serveur de synchronisation Moskito ({detail})")
+            } else {
+                format!("Serveur injoignable : {detail}")
+            })
+        }
+        Err(e) => erreur(format!("Essai impossible : {e}")),
+    }
 }
 
 /// `POST /api/sync/pousser` — demande un passage de synchronisation.
@@ -848,7 +958,7 @@ pub async fn sync_importer(State(etat): State<Arc<Etat>>) -> Json<ReponseOk> {
     etat.sync.importer();
     Json(ReponseOk {
         ok: true,
-        message: Some("Import lancé — rechargez le coffre pour l'appliquer".to_string()),
+        message: Some("Import lancé".to_string()),
         action: None,
     })
 }

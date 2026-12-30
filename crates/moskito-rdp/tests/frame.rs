@@ -189,16 +189,36 @@ fn framebuffer_redimensionner() {
 // ----- Collecteur de mises à jour -----
 
 #[test]
-fn collecteur_fusionne_les_rectangles() {
+fn collecteur_fusionne_les_rectangles_voisins() {
     let mut collecteur = CollecteurMaj::new(Duration::ZERO);
-    collecteur.ajouter(Rectangle::new(0, 0, 2, 2));
-    collecteur.ajouter(Rectangle::new(10, 10, 2, 2));
-    assert_eq!(
-        collecteur.vider(Instant::now()),
-        Some(Rectangle::new(0, 0, 12, 12))
-    );
+    collecteur.ajouter(Rectangle::new(0, 0, 20, 10));
+    collecteur.ajouter(Rectangle::new(20, 0, 20, 10));
+    assert_eq!(collecteur.vider(Instant::now()), [Rectangle::new(0, 0, 40, 10)]);
     assert!(collecteur.est_vide());
-    assert_eq!(collecteur.vider(Instant::now()), None);
+    assert!(collecteur.vider(Instant::now()).is_empty());
+}
+
+/// Régression : deux petits changements éloignés renvoyaient tout l'écran.
+#[test]
+fn collecteur_garde_separes_les_rectangles_eloignes() {
+    let coin = Rectangle::new(0, 0, 16, 16);
+    let horloge = Rectangle::new(1800, 1060, 100, 20);
+    let mut collecteur = CollecteurMaj::new(Duration::ZERO);
+    collecteur.ajouter(coin);
+    collecteur.ajouter(horloge);
+    assert_eq!(collecteur.vider(Instant::now()), [coin, horloge]);
+}
+
+#[test]
+fn collecteur_borne_le_nombre_de_zones_sans_rien_perdre() {
+    let mut collecteur = CollecteurMaj::new(Duration::ZERO);
+    let ajoutes: Vec<_> = (0..20u16).map(|i| Rectangle::new(i * 90, i * 50, 10, 10)).collect();
+    ajoutes.iter().for_each(|&r| collecteur.ajouter(r));
+    let zones = collecteur.vider(Instant::now());
+    assert!(zones.len() <= 4, "{zones:?}");
+    for r in ajoutes {
+        assert!(zones.iter().any(|z| z.fusionner(&r) == *z), "{r:?} perdu");
+    }
 }
 
 #[test]
@@ -207,24 +227,21 @@ fn collecteur_limine_le_debit() {
     collecteur.ajouter(Rectangle::new(0, 0, 2, 2));
     let depart = Instant::now();
     // Première émission immédiate.
-    assert_eq!(collecteur.vider(depart), Some(Rectangle::new(0, 0, 2, 2)));
+    assert_eq!(collecteur.vider(depart), [Rectangle::new(0, 0, 2, 2)]);
     // Deuxième mise à jour : trop tôt, elle reste en attente.
     collecteur.ajouter(Rectangle::new(5, 5, 2, 2));
-    assert_eq!(collecteur.vider(depart), None);
+    assert!(collecteur.vider(depart).is_empty());
     assert!(!collecteur.est_vide());
     // Après l'intervalle (~30 im/s), elle part.
-    assert_eq!(
-        collecteur.vider(depart + INTERVALLE_TRAME),
-        Some(Rectangle::new(5, 5, 2, 2))
-    );
+    assert_eq!(collecteur.vider(depart + INTERVALLE_TRAME), [Rectangle::new(5, 5, 2, 2)]);
 }
 
 #[test]
 fn collecteur_vider_sans_delai() {
     let mut collecteur = CollecteurMaj::new(INTERVALLE_TRAME);
     collecteur.ajouter(Rectangle::new(1, 1, 1, 1));
-    assert_eq!(collecteur.vider_sans_delai(), Some(Rectangle::new(1, 1, 1, 1)));
-    assert_eq!(collecteur.vider_sans_delai(), None);
+    assert_eq!(collecteur.vider_sans_delai(), [Rectangle::new(1, 1, 1, 1)]);
+    assert!(collecteur.vider_sans_delai().is_empty());
 }
 
 #[test]

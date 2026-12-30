@@ -15,7 +15,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use moskito_core::model::Protocol;
 use moskito_core::options::shorten_path;
-use moskito_net::sftp::{Bilan, Entree, Progression, Sftp, joindre, nom_local};
+use moskito_net::fichiers::{Distant, envoyer_chemin, joindre, recevoir_chemin, taille_distante, taille_locale};
+use moskito_net::sftp::{Bilan, Entree, Progression, Sftp, nom_local};
+use moskito_net::smb::{Acces, Smb};
 use moskito_net::tunnel::Tunnel;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,9 +27,26 @@ use crate::modele::{Etat, chemin_explicite};
 /// Taille maximale d'un fichier ouvert dans l'éditeur.
 const TAILLE_EDITEUR: u64 = 5 * 1024 * 1024;
 
+/// Le serveur d'en face : SFTP d'une connexion SSH, ou partage de fichiers
+/// d'un PC Windows joint en RDP.
+enum Serveur {
+    Sftp(Sftp),
+    Smb(Box<Smb>),
+}
+
+/// La même opération sur l'un ou l'autre.
+macro_rules! sur {
+    ($serveur:expr, $s:ident => $action:expr) => {
+        match $serveur {
+            Serveur::Sftp($s) => $action,
+            Serveur::Smb($s) => $action,
+        }
+    };
+}
+
 /// Fenêtre de fichiers ouverte sur un serveur.
 struct Explorateur {
-    sftp: Sftp,
+    serveur: Serveur,
     // Le tunnel doit vivre aussi longtemps que la session.
     _tunnel: Option<Tunnel>,
 }
@@ -101,6 +120,44 @@ fn exiger_coffre(etat: &Etat) -> Result<(), Refus> {
     Ok(())
 }
 
+/// Ouvre le partage de fichiers du PC d'une connexion RDP, tunnel compris.
+async fn ouvrir_partage(etat: &Etat, id_noeud: &str) -> Result<(Smb, Option<Tunnel>), Refus> {
+    let (mut acces, via) = {
+        let modele = etat.modele.lock().expect("modèle");
+        let connexion = modele.connexion_pour(id_noeud)?;
+        let params = crate::sessions::avec_defauts(modele.reglages(id_noeud), &modele.options);
+        let via = match params.get("Tunnel.Via").filter(|v| !v.trim().is_empty()) {
+            Some(nom) => Some(crate::sessions::saut(modele.tunnel_par_nom(nom, id_noeud)?)),
+            None => None,
+        };
+        let acces = Acces {
+            hote: connexion.hote.trim().to_string(),
+            port: params.get("Rdp.Fichiers.Port").and_then(|p| p.parse().ok()).unwrap_or(445),
+            utilisateur: connexion.identifiants.utilisateur.trim().to_string(),
+            domaine: connexion.identifiants.domaine.trim().to_string(),
+            mot_de_passe: connexion.identifiants.mot_de_passe.clone(),
+            delai: std::time::Duration::from_secs(20),
+        };
+        (acces, via)
+    };
+    if acces.hote.is_empty() {
+        return Err("Aucun hôte défini pour cette connexion".to_string().into());
+    }
+    let tunnel = match via {
+        Some(via) => {
+            let ouvert = moskito_net::tunnel::ouvrir(&via.config, &acces.hote, acces.port)
+                .await
+                .map_err(|e| Refus::depuis(e, &via.cible))?;
+            acces.hote = ouvert.adresse.ip().to_string();
+            acces.port = ouvert.adresse.port();
+            Some(ouvert)
+        }
+        None => None,
+    };
+    let smb = Smb::ouvrir(&acces).await?;
+    Ok((smb, tunnel))
+}
+
 /// Ouvre la session SFTP d'une connexion SSH, tunnel compris.
 async fn ouvrir_sftp(
     etat: &Etat,
@@ -113,7 +170,7 @@ async fn ouvrir_sftp(
         }
         let connexion = modele.connexion_pour(id_noeud)?;
         if !matches!(connexion.protocole, Protocol::SSH1 | Protocol::SSH2) {
-            return Err("Le transfert de fichiers passe par une connexion SSH".to_string().into());
+            return Err("Le transfert de fichiers passe par une connexion SSH ou RDP".to_string().into());
         }
         let params = crate::sessions::avec_defauts(modele.reglages(id_noeud), &modele.options);
         if params.get("Ssh.Sftp").is_some_and(|v| v == "false") {
@@ -150,16 +207,28 @@ pub struct DemandeOuvrir {
 pub async fn ouvrir(State(etat): State<Arc<Etat>>, Json(d): Json<DemandeOuvrir>) -> Json<Value> {
     repondre(
         async {
-            let (sftp, tunnel, params) = ouvrir_sftp(&etat, &d.id_noeud).await?;
-            let defaut = params.get("Ssh.SftpDossier").map(String::as_str).unwrap_or("~/");
-            let creer = params.get("Ssh.SftpCreer").is_some_and(|v| v == "true");
-            let chemin = sftp.dossier(defaut, creer).await?;
+            exiger_coffre(&etat)?;
+            let rdp = {
+                let modele = etat.modele.lock().expect("modèle");
+                modele.connexion_pour(&d.id_noeud)?.protocole == Protocol::RDP
+            };
+            let (serveur, tunnel, chemin) = if rdp {
+                let (smb, tunnel) = ouvrir_partage(&etat, &d.id_noeud).await?;
+                let chemin = smb.dossier("~").await?;
+                (Serveur::Smb(Box::new(smb)), tunnel, chemin)
+            } else {
+                let (sftp, tunnel, params) = ouvrir_sftp(&etat, &d.id_noeud).await?;
+                let defaut = params.get("Ssh.SftpDossier").map(String::as_str).unwrap_or("~/");
+                let creer = params.get("Ssh.SftpCreer").is_some_and(|v| v == "true");
+                let chemin = sftp.dossier(defaut, creer).await?;
+                (Serveur::Sftp(sftp), tunnel, chemin)
+            };
             let id = etat.fichiers.numero("e");
             etat.fichiers
                 .explorateurs
                 .lock()
                 .expect("explorateurs")
-                .insert(id.clone(), Arc::new(Explorateur { sftp, _tunnel: tunnel }));
+                .insert(id.clone(), Arc::new(Explorateur { serveur, _tunnel: tunnel }));
             let local = crate::telechargements::dossier();
             Ok(json!({ "id": id, "chemin": chemin, "local": local.to_string_lossy() }))
         }
@@ -212,18 +281,26 @@ pub async fn distant(State(etat): State<Arc<Etat>>, Json(d): Json<DemandeAction>
         async {
             exiger_coffre(&etat)?;
             let explorateur = etat.fichiers.explorateur(&d.id)?;
-            let sftp = &explorateur.sftp;
+            let serveur = &explorateur.serveur;
             match d.action.as_str() {
                 "lister" => {
-                    let chemin = sftp.dossier(&d.chemin, false).await?;
-                    let entrees = sftp.lister(&chemin).await?;
+                    let chemin = match serveur {
+                        Serveur::Sftp(s) => s.dossier(&d.chemin, false).await?,
+                        Serveur::Smb(s) => s.dossier(&d.chemin).await?,
+                    };
+                    let entrees = sur!(serveur, s => s.lister(&chemin).await?);
                     return Ok(json!({ "chemin": chemin, "entrees": en_json(&entrees) }));
                 }
-                "creer_dossier" => sftp.creer_dossier(&d.chemin).await?,
-                "creer_fichier" => sftp.creer_fichier(&d.chemin).await?,
-                "renommer" => sftp.renommer(&d.chemin, &d.vers).await?,
-                "supprimer" => sftp.supprimer(&d.chemin).await?,
-                "droits" => sftp.droits(&d.chemin, d.droits, d.recursif).await?,
+                "creer_dossier" => sur!(serveur, s => s.creer_dossier(&d.chemin).await?),
+                "creer_fichier" => sur!(serveur, s => s.creer_fichier(&d.chemin).await?),
+                "renommer" => sur!(serveur, s => s.renommer(&d.chemin, &d.vers).await?),
+                "supprimer" => sur!(serveur, s => s.supprimer(&d.chemin).await?),
+                "droits" => match serveur {
+                    Serveur::Sftp(s) => s.droits(&d.chemin, d.droits, d.recursif).await?,
+                    Serveur::Smb(_) => {
+                        return Err("Les droits ne se règlent pas sur un partage Windows".to_string().into());
+                    }
+                },
                 _ => return Err("Action inconnue".to_string().into()),
             }
             Ok(json!({}))
@@ -355,22 +432,40 @@ pub async fn transferer(State(etat): State<Arc<Etat>>, Json(d): Json<DemandeTran
             .lock()
             .expect("transferts")
             .insert(id.clone(), transfert.clone());
+        let d = Arc::new(d);
+        // La taille totale se compte à côté de la copie, qui n'attend pas.
+        let (demande, suivi, serveur) = (d.clone(), transfert.clone(), explorateur.clone());
+        let compte = tokio::spawn(async move {
+            let total = if demande.sens == "envoi" {
+                let sources: Vec<PathBuf> = demande.sources.iter().map(|s| chemin_explicite(s)).collect();
+                tokio::task::spawn_blocking(move || taille_locale(&sources)).await.unwrap_or(0)
+            } else {
+                match &serveur.serveur {
+                    Serveur::Sftp(s) => taille_distante(s, &demande.sources).await,
+                    Serveur::Smb(s) => taille_distante(s.as_ref(), &demande.sources).await,
+                }
+            };
+            suivi.progression.total.store(total, Ordering::Relaxed);
+        });
         tokio::spawn(async move {
             let mut bilan = Bilan::default();
             for source in &d.sources {
                 let progression = &transfert.progression;
                 if d.sens == "envoi" {
-                    explorateur
-                        .sftp
-                        .envoyer_chemin(&chemin_explicite(source), &d.destination, d.remplacer, progression, &mut bilan)
-                        .await;
+                    let source = chemin_explicite(source);
+                    match &explorateur.serveur {
+                        Serveur::Sftp(s) => envoyer_chemin(s, &source, &d.destination, d.remplacer, progression, &mut bilan).await,
+                        Serveur::Smb(s) => envoyer_chemin(s.as_ref(), &source, &d.destination, d.remplacer, progression, &mut bilan).await,
+                    }
                 } else {
-                    explorateur
-                        .sftp
-                        .recevoir_chemin(source, &chemin_explicite(&d.destination), d.remplacer, progression, &mut bilan)
-                        .await;
+                    let vers = chemin_explicite(&d.destination);
+                    match &explorateur.serveur {
+                        Serveur::Sftp(s) => recevoir_chemin(s, source, &vers, d.remplacer, progression, &mut bilan).await,
+                        Serveur::Smb(s) => recevoir_chemin(s.as_ref(), source, &vers, d.remplacer, progression, &mut bilan).await,
+                    }
                 }
             }
+            compte.abort();
             *transfert.fini.lock().expect("bilan") = Some(bilan);
         });
         Ok(json!({ "transfert": id }))
@@ -386,6 +481,7 @@ pub async fn avancement(State(etat): State<Arc<Etat>>, Path(id): Path<String>) -
     let bilan = t.fini.lock().expect("bilan").clone();
     let reponse = json!({
         "octets": t.progression.octets.load(Ordering::Relaxed),
+        "total": t.progression.total.load(Ordering::Relaxed),
         "fichiers": t.progression.fichiers.load(Ordering::Relaxed),
         "courant": t.progression.courant(),
         "fini": bilan.is_some(),
@@ -431,15 +527,12 @@ pub async fn deposer(
             let explorateur = etat.fichiers.explorateur(&d.id)?;
             let nom = nom_local(&d.nom).ok_or_else(|| "Nom de fichier refusé".to_string())?;
             let chemin = joindre(&d.dossier, &nom);
-            if !d.remplacer && explorateur.sftp.existe(&chemin).await? {
+            if !d.remplacer && sur!(&explorateur.serveur, s => s.existe(&chemin).await?) {
                 return Err(format!("« {nom} » existe déjà").into());
             }
             let flux = futures_util::TryStreamExt::map_err(corps.into_data_stream(), std::io::Error::other);
             let mut source = tokio_util::io::StreamReader::new(flux);
-            explorateur
-                .sftp
-                .envoyer(&chemin, &mut source, &Progression::default())
-                .await?;
+            sur!(&explorateur.serveur, s => s.envoyer(&chemin, &mut source, &Progression::default()).await?);
             Ok(json!({}))
         }
         .await,
@@ -570,7 +663,8 @@ async fn releve(etat: &Etat, d: &DemandeFichier) -> Result<(u64, u64), Refus> {
         }
         Ok((donnees.len(), secondes(&donnees)))
     } else {
-        let infos = etat.fichiers.explorateur(&d.id)?.sftp.infos(&d.chemin).await?;
+        let explorateur = etat.fichiers.explorateur(&d.id)?;
+        let infos = sur!(&explorateur.serveur, s => s.infos(&d.chemin).await?);
         if infos.dossier {
             return Err("Ce n'est pas un fichier".to_string().into());
         }
@@ -590,7 +684,8 @@ pub async fn lire(State(etat): State<Arc<Etat>>, Json(d): Json<DemandeFichier>) 
             let octets = if d.cote == "local" {
                 std::fs::read(chemin_explicite(&d.chemin)).map_err(|e| e.to_string())?
             } else {
-                etat.fichiers.explorateur(&d.id)?.sftp.lire(&d.chemin, TAILLE_EDITEUR).await?
+                let explorateur = etat.fichiers.explorateur(&d.id)?;
+                sur!(&explorateur.serveur, s => s.lire(&d.chemin, TAILLE_EDITEUR).await?)
             };
             if let Some(mime) = type_image(&d.chemin) {
                 return Ok(json!({ "image": format!("data:{mime};base64,{}", BASE64.encode(&octets)) }));
@@ -625,7 +720,8 @@ pub async fn ecrire(State(etat): State<Arc<Etat>>, Json(d): Json<DemandeFichier>
             if d.cote == "local" {
                 ecrire_local(&chemin_explicite(&d.chemin), &octets)?;
             } else {
-                etat.fichiers.explorateur(&d.id)?.sftp.ecrire(&d.chemin, &octets).await?;
+                let explorateur = etat.fichiers.explorateur(&d.id)?;
+                sur!(&explorateur.serveur, s => s.ecrire(&d.chemin, &octets).await?);
             }
             let (taille, modifie) = releve(&etat, &d).await?;
             Ok(json!({ "taille": taille, "modifie": modifie }))

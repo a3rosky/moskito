@@ -37,9 +37,9 @@ réglages hérités par dossier) et l'apporte sur Linux comme sur Windows. Vos f
 | | |
 |---|---|
 | 🗂️ **Ranger** | Dossiers réorganisables à la souris, héritage dossier → connexion, recherche instantanée |
-| 🖥️ **Se connecter** | SSH et Telnet dans un vrai terminal VT100/xterm, RDP dessiné dans l'onglet ; connexion rapide, palette Ctrl+K, vue partagée |
+| 🖥️ **Se connecter** | SSH et Telnet dans un vrai terminal VT100/xterm, RDP dessiné dans l'onglet ; connexion rapide, palette Ctrl+K, vue partagée (onglets glissés vers un bord) |
 | 🔀 **Traverser** | Passerelle RDP, tunnel à travers une connexion SSH, redirections de ports |
-| 📁 **Échanger** | Gestionnaire et éditeur de fichiers SFTP ; presse-papiers, son, lecteurs et imprimante en RDP |
+| 📁 **Échanger** | Gestionnaire et éditeur de fichiers, en SFTP et vers les PC Windows en RDP ; presse-papiers, son, lecteurs et imprimante en RDP |
 | 🔐 **Protéger** | Connexions et mots de passe dans un seul fichier chiffré (AES-256-GCM) |
 | 🔄 **Emporter** | Dossier partagé (Nextcloud, Syncthing…) ou serveur de synchro auto-hébergé |
 | 📥 **Reprendre** | Import `confCons.xml` (v2.5 à v2.9) et CSV ; export chiffré, ou lisible sans mots de passe |
@@ -63,7 +63,7 @@ La passerelle RDP et les redirections RDP n'ont pas encore été essayées sur u
 - verrouillage après inactivité ou avec la session du poste, sans couper les sessions ;
 - zone de notification ;
 - copies de sauvegarde automatiques ;
-- interface entièrement en français.
+- interface en français ou en anglais.
 
 </td>
 </tr>
@@ -79,17 +79,19 @@ Sous Linux, il faut glibc 2.38 ou plus récent (Ubuntu 24.04, Linux Mint 22, Deb
 **Debian, Ubuntu, Linux Mint**
 
 ```sh
-sudo apt install ./moskito-1.5.3-amd64.deb
+sudo apt install ./moskito-1.5.4-amd64.deb
 ```
 
 **Fedora**
 
 ```sh
-sudo dnf install ./moskito-1.5.3-1.x86_64.rpm
+sudo dnf install ./moskito-1.5.4-1.x86_64.rpm
 ```
 
-**Windows** : décompresser `moskito-1.5.3-win-x64.zip` et lancer `Moskito.exe`.
-L'archive est portable et le RDP est intégré.
+**Windows** : lancer `moskito-1.5.4-win-x64-setup.exe` (installation pour le compte courant,
+sans droits d'administrateur), ou décompresser `moskito-1.5.4-win-x64.zip` et lancer
+`Moskito.exe`. L'installateur n'est pas encore signé : si Windows le refuse, prendre
+l'archive, portable.
 
 Le fichier `SHA256SUMS` de chaque version permet de vérifier le téléchargement.
 

@@ -1,6 +1,6 @@
 [package]
 name = "moskito-rdp"
-version = "1.5.3"
+version = "1.5.4"
 edition = "2021"
 description = "Client RDP embarqué (IronRDP) : connexion TCP+TLS+NLA, flux de pixels, entrées clavier/souris"
 license = "GPL-2.0-or-later"

@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use axum::serve::{Listener, ListenerExt};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{Method, StatusCode};
@@ -29,6 +30,8 @@ const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_CSS: &str = include_str!("../web/app.css");
 /// Code de l'interface.
 const OUTILS_JS: &str = include_str!("../web/outils.js");
+const PARTAGE_JS: &str = include_str!("../web/partage.js");
+const LANGUE_JS: &str = include_str!("../web/langue.js");
 const IDENTIFIANTS_JS: &str = include_str!("../web/identifiants.js");
 const APP_JS: &str = include_str!("../web/app.js");
 const FICHIERS_JS: &str = include_str!("../web/fichiers.js");
@@ -122,9 +125,12 @@ pub fn routeur(etat: Arc<Etat>) -> Router {
         .route("/api/sessions/rapide", post(api::sessions_rapide))
         .route("/api/options", put(api::maj_options))
         .route("/api/options/reinitialiser", post(api::reinitialiser_options))
+        .route("/api/sauvegardes", get(api::sauvegardes))
+        .route("/api/sauvegardes/restaurer", post(api::restaurer_sauvegarde))
         .route("/api/sync/etat", get(api::sync_etat))
         .route("/api/sync/pousser", post(api::sync_pousser))
         .route("/api/sync/importer", post(api::sync_importer))
+        .route("/api/sync/tester", post(api::sync_tester))
         .route("/api/sync/imposer", post(api::sync_imposer))
         .route("/api/sync/vider-cache", post(api::sync_vider_cache))
         .route("/api/apropos", get(api::apropos))
@@ -164,6 +170,8 @@ pub fn routeur(etat: Arc<Etat>) -> Router {
         .route("/app.js", get(js))
         .route("/fichiers.js", get(fichiers_js))
         .route("/outils.js", get(outils_js))
+        .route("/partage.js", get(partage_js))
+        .route("/langue.js", get(langue_js))
         .route("/identifiants.js", get(identifiants_js))
         .route("/logo.png", get(logo))
         .with_state(etat)
@@ -191,6 +199,19 @@ async fn js() -> impl IntoResponse {
         [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
         APP_JS,
     )
+}
+
+/// Placement des sessions dans les volets.
+async fn partage_js() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        PARTAGE_JS,
+    )
+}
+
+/// Traduction anglaise de l'interface.
+async fn langue_js() -> impl IntoResponse {
+    ([(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")], LANGUE_JS)
 }
 
 /// Verrou, palette et vues de l'interface.
@@ -304,6 +325,7 @@ fn action_depuis_json(texte: &str) -> Option<ActionSession> {
         "saisie" => Some(ActionSession::Saisie(
             valeur.get("data")?.as_str()?.as_bytes().to_vec(),
         )),
+        "visible" => Some(ActionSession::Visible(valeur.get("visible")?.as_bool()?)),
         "taille" => {
             if valeur.get("colonnes").is_some() {
                 Some(ActionSession::Taille {
@@ -370,18 +392,27 @@ pub async fn demarrer(etat: Arc<Etat>) -> Result<Serveur, String> {
         hote = "localhost";
         let application = application.clone();
         tokio::spawn(async move {
-            if axum::serve(second, application).await.is_err() {
+            if axum::serve(sans_delai(second), application).await.is_err() {
                 eprintln!("Le serveur web (IPv6) s'est arrêté.");
             }
         });
     }
     let jeton = etat.jeton.clone();
     tokio::spawn(async move {
-        if axum::serve(ecouteur, application).await.is_err() {
+        if axum::serve(sans_delai(ecouteur), application).await.is_err() {
             eprintln!("Le serveur web s'est arrêté.");
         }
     });
     Ok(Serveur { adresse, hote, jeton })
+}
+
+/// Chaque message part aussitôt : sans cela, les petites trames (saisie, zones
+/// d'écran) attendent l'accusé de réception des précédentes (algorithme de
+/// Nagle).
+fn sans_delai(ecouteur: tokio::net::TcpListener) -> impl Listener<Io = tokio::net::TcpStream, Addr = std::net::SocketAddr> {
+    ecouteur.tap_io(|flux| {
+        let _ = flux.set_nodelay(true);
+    })
 }
 
 #[cfg(test)]
@@ -411,6 +442,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn les_connexions_locales_ne_retiennent_pas_les_petits_messages() {
+        let ecouteur = tokio::net::TcpListener::bind(("127.0.0.1", 0u16)).await.unwrap();
+        let adresse = ecouteur.local_addr().unwrap();
+        let mut ecouteur = sans_delai(ecouteur);
+        let client = tokio::spawn(tokio::net::TcpStream::connect(adresse));
+        let (flux, _) = ecouteur.accept().await;
+        assert!(flux.nodelay().unwrap());
+        drop(client);
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// Requête HTTP minimale ; renvoie la réponse brute.
@@ -455,7 +497,7 @@ mod tests {
         }
         let bon = requete(adresse, "GET", "/api/etat", "X-Moskito-Token: jeton-demo\r\n", "").await;
         assert!(bon.starts_with("HTTP/1.1 200"));
-        for chemin in ["/", "/app.css", "/app.js", "/fichiers.js", "/outils.js", "/identifiants.js"] {
+        for chemin in ["/", "/app.css", "/app.js", "/fichiers.js", "/outils.js", "/identifiants.js", "/partage.js", "/langue.js"] {
             assert!(requete(adresse, "GET", chemin, "", "").await.starts_with("HTTP/1.1 200"));
         }
     }
@@ -541,7 +583,7 @@ mod tests {
     /// Le SFTP se voit dès l'ouverture : un bouton nommé dans la barre principale.
     #[test]
     fn le_sftp_a_un_bouton_dans_la_barre() {
-        assert!(INDEX_HTML.contains("class=\"ic ic-sftp\" data-act=\"Fichiers (SFTP)\""));
+        assert!(INDEX_HTML.contains("class=\"ic ic-sftp\" data-act=\"Fichiers\""));
     }
 
     /// Sous Linux, les barres de défilement superposées se dessinent par-dessus
@@ -705,6 +747,93 @@ mod tests {
         for champ in envoi.as_object().unwrap().keys() {
             assert!(APP_JS.contains(&format!("{champ}:")), "{champ}");
         }
+    }
+
+    /// Faux serveur de synchro : un coffre présent, jeton « jeton-demo ».
+    async fn faux_serveur_synchro() -> String {
+        use axum::http::{HeaderMap, StatusCode};
+        let routes = axum::Router::new().route(
+            "/api/blobs",
+            axum::routing::get(|entetes: HeaderMap| async move {
+                let bon = entetes.get("authorization").is_some_and(|v| v == "Bearer jeton-demo");
+                if bon {
+                    (StatusCode::OK, r#"[{"name":"moskito","version":3}]"#)
+                } else {
+                    (StatusCode::UNAUTHORIZED, "")
+                }
+            }),
+        );
+        let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(ecoute, routes).await });
+        adresse
+    }
+
+    #[tokio::test]
+    async fn la_synchro_par_serveur_s_essaie_avant_d_etre_enregistree() {
+        let (adresse, etat) = serveur_test().await;
+        let jeton = "X-Moskito-Token: jeton-demo\r\n";
+        let faux = faux_serveur_synchro().await;
+        let essai = |url: &str, secret: &str| serde_json::json!({ "url": url, "jeton": secret }).to_string();
+
+        let r = requete(adresse, "POST", "/api/sync/tester", jeton, &essai(&faux, "jeton-demo")).await;
+        assert!(r.contains("\"ok\":true") && r.contains("Un coffre y est déjà présent"), "{r}");
+        let r = requete(adresse, "POST", "/api/sync/tester", jeton, &essai(&faux, "autre")).await;
+        assert!(r.contains("Jeton refusé"), "{r}");
+        let r = requete(adresse, "POST", "/api/sync/tester", jeton, &essai("demo.example", "x")).await;
+        assert!(r.contains("http://"), "{r}");
+
+        // Le jeton enregistré ne part que vers l'adresse enregistrée.
+        {
+            let mut modele = etat.modele.lock().unwrap();
+            modele.options.sync_server_url = faux.clone();
+            modele.options.sync_token = "jeton-demo".to_string();
+        }
+        let r = requete(adresse, "POST", "/api/sync/tester", jeton, &essai(&format!("{faux}/"), "")).await;
+        assert!(r.contains("\"ok\":true"), "{r}");
+        let ailleurs = faux_serveur_synchro().await;
+        let r = requete(adresse, "POST", "/api/sync/tester", jeton, &essai(&ailleurs, "")).await;
+        assert!(r.contains("Saisissez le jeton"), "{r}");
+    }
+
+    #[test]
+    fn un_nouveau_jeton_relance_la_synchro() {
+        let avant = moskito_core::options::AppOptions::default();
+        let mut apres = avant.clone();
+        assert!(!crate::api::synchro_changee(&avant, &apres));
+        apres.sync_token = "jeton-demo".to_string();
+        assert!(crate::api::synchro_changee(&avant, &apres));
+    }
+
+    #[tokio::test]
+    async fn un_coffre_relu_change_la_revision_annoncee_a_la_page() {
+        let (adresse, etat) = serveur_test().await;
+        let jeton = "X-Moskito-Token: jeton-demo\r\n";
+        let fichier = std::env::temp_dir().join(format!("moskito-revision-{}.dat", std::process::id()));
+        {
+            let mut modele = etat.modele.lock().unwrap();
+            modele.chemin_fichier = fichier.clone();
+            modele.enregistrer().unwrap();
+        }
+        let r = requete(adresse, "GET", "/api/sync/etat", jeton, "").await;
+        assert!(r.contains("\"revision\":0"), "{r}");
+        etat.modele.lock().unwrap().recharger().unwrap();
+        let r = requete(adresse, "GET", "/api/sync/etat", jeton, "").await;
+        assert!(r.contains("\"revision\":1"), "{r}");
+        let _ = std::fs::remove_file(fichier);
+    }
+
+    /// La page propose tout ce qu'il faut pour le mode « Serveur Moskito ».
+    #[test]
+    fn le_serveur_de_synchro_se_configure_dans_la_page() {
+        for attendu in ["data-opt=\"SyncServerUrl\"", "data-opt=\"SyncToken\"", "id=\"sync-essai\""] {
+            assert!(INDEX_HTML.contains(attendu), "{attendu}");
+        }
+        assert!(APP_JS.contains("/api/sync/tester"));
+        // Visibles quel que soit le mode : cachés, on ne les trouvait pas.
+        assert!(!INDEX_HTML.contains("data-mode-sync=\"Server\""));
+        // Sans action déclarée, la page annonce le bouton « non disponible ».
+        assert!(INDEX_HTML.contains("id=\"sync-essai\" data-action"));
     }
 
     /// Régression : une empreinte de certificat débordait du dialogue.

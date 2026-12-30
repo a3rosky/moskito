@@ -26,7 +26,7 @@ use moskito_rdp::{Certificat, Redirections, Securite,
     Experience, MouseButton, Passerelle, RdpClient, RdpConfig, RdpEvent, HAUTEUR_DEFAUT,
     LARGEUR_DEFAUT, PORT_RDP_DEFAUT,
 };
-use moskito_rdp::frame::{CollecteurMaj, FrameBuffer, Rectangle};
+use moskito_rdp::frame::{ajuster_taille, CollecteurMaj, FrameBuffer, Rectangle};
 use moskito_core::model::Protocol;
 use moskito_core::options::AppOptions;
 use moskito_terminal::{Emulator, TerminalColor};
@@ -67,6 +67,8 @@ pub enum ActionSession {
     Defiler { lignes: i32 },
     /// Renvoyer l'écran complet (l'onglet a manqué des mises à jour).
     Rafraichir,
+    /// L'onglet RDP est affiché ou masqué.
+    Visible(bool),
     /// Fermer la session.
     Fermer,
 }
@@ -436,6 +438,11 @@ pub struct Saut {
     pub cible: Cible,
 }
 
+/// Rebond SSH d'une connexion, pour ce qui n'est pas une session.
+pub fn saut(tunnel: ConfigTunnel) -> Saut {
+    config_tunnel(tunnel)
+}
+
 fn config_tunnel(tunnel: ConfigTunnel) -> Saut {
     let port = if tunnel.connexion.port > 0 { tunnel.connexion.port as u16 } else { 0 };
     let mut config = config_reseau(&tunnel.connexion, config_port(port, 22));
@@ -758,12 +765,14 @@ async fn boucle_rdp(
     diffusion: &broadcast::Sender<MessageSession>,
 ) {
     let mut framebuffer = FrameBuffer::new(LARGEUR_DEFAUT, HAUTEUR_DEFAUT);
-    let mut collecteur = CollecteurMaj::new(Duration::from_millis(33));
+    // Le client RDP cadence déjà les images : elles repartent dès que ce qui
+    // est arrivé ensemble est lu.
+    let mut collecteur = CollecteurMaj::new(Duration::ZERO);
+    // Onglet masqué : le tampon suit, aucune image ne part.
+    let mut visible = true;
     // Dernière taille demandée au serveur (adoption de la résolution
     // appliquée sans `DeactivateAll`).
     let mut derniere_demande: Option<(u16, u16)> = None;
-    let mut minuterie = tokio::time::interval(Duration::from_millis(33));
-    minuterie.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut fermer = false;
     while !fermer {
         tokio::select! {
@@ -791,7 +800,7 @@ async fn boucle_rdp(
                             "t": "taille", "largeur": dw, "hauteur": dh,
                         })));
                     }
-                    if framebuffer.appliquer(&rect, &pixels).is_ok() {
+                    if framebuffer.appliquer(&rect, &pixels).is_ok() && visible {
                         collecteur.ajouter(rect);
                     }
                 }
@@ -833,13 +842,6 @@ async fn boucle_rdp(
                     fermer = true;
                 }
             },
-            _ = minuterie.tick() => {
-                if let Some(rect) = collecteur.vider_sans_delai() {
-                    if let Some(pixels) = framebuffer.pixels_rect(&rect) {
-                        let _ = diffusion.send(MessageSession::Binaire(trame_image(&rect, &pixels)));
-                    }
-                }
-            }
             action = actions_rx.recv() => match action {
                 Some(ActionSession::Souris { x, y, bouton, presse }) => {
                     client.send_mouse(x, y, bouton_souris(bouton), presse);
@@ -851,13 +853,17 @@ async fn boucle_rdp(
                 }
                 Some(ActionSession::Unicode { code }) => client.send_unicode(code),
                 Some(ActionSession::TailleRdp { largeur, hauteur }) => {
-                    derniere_demande = Some((largeur, hauteur));
+                    derniere_demande = Some(ajuster_taille(largeur, hauteur));
                     client.resize(largeur, hauteur);
                 }
-                Some(ActionSession::Rafraichir) => {
-                    let (l, h) = (framebuffer.largeur(), framebuffer.hauteur());
-                    let _ = diffusion.send(taille(l, h));
-                    collecteur.ajouter(Rectangle::new(0, 0, l, h));
+                Some(ActionSession::Visible(affiche)) if affiche != visible => {
+                    visible = affiche;
+                    if visible {
+                        tout_renvoyer(&framebuffer, &mut collecteur, diffusion);
+                    }
+                }
+                Some(ActionSession::Rafraichir) if visible => {
+                    tout_renvoyer(&framebuffer, &mut collecteur, diffusion);
                 }
                 Some(ActionSession::Fermer) | None => {
                     client.disconnect();
@@ -867,7 +873,25 @@ async fn boucle_rdp(
                 _ => {}
             },
         }
+        if rx.is_empty() {
+            for rect in collecteur.vider_sans_delai() {
+                if let Some(pixels) = framebuffer.pixels_rect(&rect) {
+                    let _ = diffusion.send(MessageSession::Binaire(trame_image(&rect, &pixels)));
+                }
+            }
+        }
     }
+}
+
+/// Renvoie la taille du bureau et l'écran entier.
+fn tout_renvoyer(
+    framebuffer: &FrameBuffer,
+    collecteur: &mut CollecteurMaj,
+    diffusion: &broadcast::Sender<MessageSession>,
+) {
+    let (largeur, hauteur) = (framebuffer.largeur(), framebuffer.hauteur());
+    let _ = diffusion.send(taille(largeur, hauteur));
+    collecteur.ajouter(Rectangle::new(0, 0, largeur, hauteur));
 }
 
 /// Taille à adopter si `rect` est une peinture pleine écran identique à la
@@ -1322,5 +1346,90 @@ mod tests_panne {
             panic!("fin de session attendue");
         };
         assert_eq!(message["echec"], true, "{message}");
+    }
+}
+
+#[cfg(test)]
+mod tests_images {
+    use super::*;
+
+    struct Banc {
+        evenements: mpsc::Sender<RdpEvent>,
+        actions: mpsc::Sender<ActionSession>,
+        ecoute: broadcast::Receiver<MessageSession>,
+    }
+
+    /// La boucle d'une session RDP, nourrie à la main.
+    fn banc() -> Banc {
+        let config = RdpConfig { host: "127.0.0.1".to_string(), port: 1, ..RdpConfig::default() };
+        let (client, _) = RdpClient::connect(config);
+        let (evenements, rx) = mpsc::channel(32);
+        let (actions, actions_rx) = mpsc::channel(32);
+        let (diffusion, ecoute) = broadcast::channel(64);
+        tokio::spawn(async move { boucle_rdp(client, rx, actions_rx, &diffusion).await });
+        Banc { evenements, actions, ecoute }
+    }
+
+    fn peinture(x: u16, y: u16, width: u16, height: u16) -> RdpEvent {
+        let pixels = vec![255; usize::from(width) * usize::from(height) * 4];
+        RdpEvent::FrameUpdate { x, y, width, height, pixels }
+    }
+
+    /// Messages reçus après un court repos : tailles des images, et le reste.
+    async fn recu(banc: &mut Banc) -> (Vec<usize>, Vec<serde_json::Value>) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (mut images, mut json) = (Vec::new(), Vec::new());
+        while let Ok(message) = banc.ecoute.try_recv() {
+            match message {
+                MessageSession::Binaire(trame) => images.push(trame.len()),
+                MessageSession::Json(m) => json.push(m),
+            }
+        }
+        (images, json)
+    }
+
+    /// Régression : un onglet masqué recevait toutes les images, au détriment
+    /// de la session affichée.
+    #[tokio::test(start_paused = true)]
+    async fn une_vue_masquee_ne_recoit_plus_d_images() {
+        let mut b = banc();
+        b.actions.send(ActionSession::Visible(false)).await.unwrap();
+        recu(&mut b).await;
+        b.evenements.send(peinture(0, 0, 10, 10)).await.unwrap();
+        assert!(recu(&mut b).await.0.is_empty());
+        // De retour : l'écran entier, avec ce qui a changé entre-temps.
+        b.actions.send(ActionSession::Visible(true)).await.unwrap();
+        let ecran = usize::from(LARGEUR_DEFAUT) * usize::from(HAUTEUR_DEFAUT) * 4 + 16;
+        assert_eq!(recu(&mut b).await.0, [ecran]);
+    }
+
+    /// Régression : une image attendait la minuterie du serveur local, en plus
+    /// de celle du client RDP.
+    #[tokio::test(start_paused = true)]
+    async fn une_image_part_sans_attendre() {
+        let mut b = banc();
+        for _ in 0..5 {
+            tokio::time::sleep(Duration::from_millis(7)).await;
+            let depart = tokio::time::Instant::now();
+            b.evenements.send(peinture(0, 0, 10, 10)).await.unwrap();
+            loop {
+                if let MessageSession::Binaire(_) = b.ecoute.recv().await.unwrap() {
+                    break;
+                }
+            }
+            assert_eq!(depart.elapsed(), Duration::ZERO);
+        }
+    }
+
+    /// Le bureau appliqué sans préavis est reconnu même après une largeur
+    /// impaire, que le client RDP arrondit.
+    #[tokio::test(start_paused = true)]
+    async fn une_largeur_impaire_demandee_est_reconnue() {
+        let mut b = banc();
+        b.actions.send(ActionSession::TailleRdp { largeur: 1601, hauteur: 900 }).await.unwrap();
+        recu(&mut b).await;
+        b.evenements.send(peinture(0, 0, 1600, 900)).await.unwrap();
+        let json = recu(&mut b).await.1;
+        assert!(json.iter().any(|m| m["t"] == "taille" && m["largeur"] == 1600), "{json:?}");
     }
 }

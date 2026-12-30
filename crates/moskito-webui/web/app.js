@@ -432,8 +432,7 @@ function ctxNoeud(e, n) {
     { act: "Déplacer vers le haut", label: "↑ Déplacer vers le haut" },
     { act: "Déplacer vers le bas", label: "↓ Déplacer vers le bas" },
     { sep: true },
-    ...(typeSession(n.protocole) === "term" && /^SSH/i.test(n.protocole || "")
-      ? [{ act: "Fichiers (SFTP)", label: "📁 Fichiers (SFTP)…" }] : []),
+    ...(aDesFichiers(n) ? [{ act: "Fichiers de ce nœud", label: "📁 Fichiers…" }] : []),
     { act: "Importer des connexions", label: "📄 Importer des connexions…" },
     { act: "Supprimer", label: "🗑 Supprimer", racc: "Suppr", danger: true },
   ];
@@ -1104,9 +1103,9 @@ function valeurCtrl(el) {
       const i = Array.from(el.children).indexOf(on);
       if (vals[i] !== undefined) return vals[i];
     }
-    return on.textContent.trim();
+    return texteFr(on).trim();
   }
-  if (el.classList.contains("sel")) return el.textContent.replace(/▼/g, "").trim();
+  if (el.classList.contains("sel")) return texteFr(el).replace(/▼/g, "").trim();
   return el.value;
 }
 
@@ -1122,7 +1121,7 @@ function poserValeurCtrl(el, v) {
       if (i >= 0) cible = el.children[i];
     }
     if (!cible) {
-      cible = Array.from(el.children).find((d) => d.textContent.trim() === String(v));
+      cible = Array.from(el.children).find((d) => texteFr(d).trim() === String(v));
     }
     if (cible) {
       Array.from(el.children).forEach((d) => d.classList.remove("on"));
@@ -1210,7 +1209,7 @@ function ouvrirListe(sel) {
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
   $$(".selmenu .item").forEach((it) => it.addEventListener("click", (e) => {
     e.stopPropagation();
-    sel.innerHTML = echapper(it.textContent) + '<span class="car">▼</span>';
+    sel.innerHTML = echapper(texteFr(it)) + '<span class="car">▼</span>';
     fermerListe();
   }));
   setTimeout(() => {
@@ -1330,8 +1329,10 @@ function activerSession(i) {
   $("#view-empty").classList.toggle("active", SESSIONS.length === 0);
   rendreOnglets();
   majMetriques();
+  // Les bureaux distants masqués cessent de recevoir des images.
+  for (const s of SESSIONS) annoncerVisibilite(s);
   // la vue vient d'être affichée : (re)mesurer les canvas qui étaient masqués
-  for (const s of VUES) {
+  for (const s of VUES.filter(Boolean)) {
     if (s.term) {
       mesurerTerminal(s);
       dessinerTerminal(s);
@@ -1349,7 +1350,7 @@ function rendreOnglets() {
     const el = document.createElement("div");
     el.className = "tab" + (i === ONGLET_ACTIF ? " active" : "");
     el.innerHTML = `<span class="badge ${classeBadge(s.proto)}">${echapper(s.proto || "?")}</span> ` +
-      `${echapper(s.nom)} <span class="x">✕</span>`;
+      `<span translate="no">${echapper(s.nom)}</span> <span class="x">✕</span>`;
     el.addEventListener("click", (e) => {
       if (e.target.classList.contains("x")) return;
       activerSession(i);
@@ -1359,10 +1360,17 @@ function rendreOnglets() {
       demanderFermeture(i);
     });
     if (s.terminee) el.classList.add("terminee");
+    rendreGlissable(el, s);
     c.appendChild(el);
   });
   cacherBulle();
-  if (SESSIONS.length > 1) c.appendChild(boutonsVues());
+  if (SESSIONS.length) c.appendChild(boutonsVues());
+  // L'onglet de la session affichée reste en vue, à gauche des boutons collés à droite.
+  const actif = c.querySelector(".tab.active"), vues = c.querySelector(".vues");
+  if (actif && vues) {
+    const cache = actif.getBoundingClientRect().right - vues.getBoundingClientRect().left;
+    if (cache > 0) c.scrollLeft += cache + 6;
+  }
   memoriserOnglets();
 }
 
@@ -1394,6 +1402,10 @@ function retirerOnglet(i, message, ok = true) {
   SESSIONS.splice(i, 1);
   if (ONGLET_ACTIF >= SESSIONS.length) ONGLET_ACTIF = SESSIONS.length - 1;
   if (ONGLET_ACTIF < 0) ONGLET_ACTIF = -1;
+  // En vue partagée, le volet fermé reste vide : le clavier passe à une session
+  // déjà affichée plutôt que d'en amener une autre à sa place.
+  const affichee = VUES.length > 1 && VUES.find((v) => v && SESSIONS.includes(v));
+  if (affichee) ONGLET_ACTIF = SESSIONS.indexOf(affichee);
   activerSession(Math.max(ONGLET_ACTIF, 0));
   if (message) toast(message, ok);
 }
@@ -1893,6 +1905,7 @@ function initialiserRdp(s, canvas) {
     hauteur: (s.affichage && s.affichage.hauteur) || 720,
     drag: false,
     dernierDeplace: 0,
+    visible: true,   // le serveur local le suppose à l'ouverture
   };
   canvas.width = s.rdp.largeur;
   canvas.height = s.rdp.hauteur;
@@ -1903,14 +1916,8 @@ function initialiserRdp(s, canvas) {
     // n'est demandée qu'une fois, à l'ouverture.
     const fixe = s.affichage && s.affichage.dynamique === false;
     if (fixe && (s.affichage.largeur || s.rdp.dimensionnee)) return;
-    s.rdp.dimensionnee = true;
     clearTimeout(s.rdp._debounce);
-    s.rdp._debounce = setTimeout(() => {
-      // On demande au serveur la taille visible ; le canvas ne change pas de
-      // repère tant que le bureau distant n'a pas appliqué la résolution.
-      const r = canvas.getBoundingClientRect();
-      envoyerJSON(s, { t: "taille", largeur: Math.round(r.width), hauteur: Math.round(r.height) });
-    }, 300);
+    s.rdp._debounce = setTimeout(() => demanderTailleRdp(s), 300);
   };
   window.addEventListener("resize", s.rdp.surRedim);
 
@@ -1969,13 +1976,39 @@ function initialiserRdp(s, canvas) {
   connecterRdp(s);
 }
 
+/** Demande au serveur la taille visible du bureau ; le canvas ne change pas de
+    repère tant que le bureau distant n'a pas appliqué la résolution. */
+function demanderTailleRdp(s) {
+  const r = s.rdp.canvas.getBoundingClientRect();
+  // Onglet masqué : rien à mesurer, il le sera en redevenant visible.
+  if (!r.width || !r.height) return;
+  if (!s.ws || s.ws.readyState !== 1) return;
+  const voulue = Math.round(r.width) + "x" + Math.round(r.height);
+  if (voulue === s.rdp.demandee) return;
+  s.rdp.demandee = voulue;
+  s.rdp.dimensionnee = true;
+  envoyerJSON(s, { t: "taille", largeur: Math.round(r.width), hauteur: Math.round(r.height) });
+}
+
+/** Dit au serveur local si ce bureau distant est à l'écran. */
+function annoncerVisibilite(s) {
+  if (!s.rdp || !s.ws || s.ws.readyState !== 1) return;
+  const visible = VUES.includes(s);
+  if (visible === s.rdp.visible) return;
+  s.rdp.visible = visible;
+  envoyerJSON(s, { t: "visible", visible });
+}
+
 function connecterRdp(s) {
   const ws = new WebSocket(wsUrl("/ws/session/" + encodeURIComponent(s.session_id)));
   ws.binaryType = "arraybuffer";
   s.ws = ws;
-  ws.onopen = () => envoyerJSON(s, {
-    t: "taille", largeur: s.rdp.largeur, hauteur: s.rdp.hauteur,
-  });
+  // La connexion RDP part avec la bonne taille : seuls restent à dire ce qui
+  // est affiché, puis la place réellement disponible.
+  ws.onopen = () => {
+    annoncerVisibilite(s);
+    s.rdp.surRedim();
+  };
   ws.onmessage = (ev) => {
     if (typeof ev.data === "string") {
       s.octets += ev.data.length;
@@ -2200,6 +2233,8 @@ function chiffrementSession(s) {
 }
 
 /* =============================== synchronisation ========================= */
+let REVISION_COFFRE = null;
+
 async function chargerSync() {
   if (MODE_DEMO) return;
   let e;
@@ -2216,6 +2251,11 @@ async function chargerSync() {
 
   $("#sync-imposer").style.display = e.recul ? "" : "none";
 
+  // Coffre relu (reçu du serveur ou du dossier) : l'arbre affiché est périmé.
+  const relu = REVISION_COFFRE !== null && e.revision !== REVISION_COFFRE;
+  REVISION_COFFRE = e.revision;
+  if (relu) await chargerEtat().catch(() => {});
+
   const panneau = $("#sync-panel");
   $$(".sp-item", panneau).forEach((x) => x.remove());
   (e.changements || []).forEach((c) => {
@@ -2224,7 +2264,7 @@ async function chargerSync() {
     const poussé = c.sens === "pousse";
     el.innerHTML = `<div class="ic2 ${poussé ? "up" : "down"}">${poussé ? "↑" : "↓"}</div>` +
       `<div class="txt"><b>${echapper(c.fichier)}</b> ${echapper(c.resume || "")}` +
-      `<br><span style="color:var(--text-3)">${poussé ? "poussé vers le dossier partagé" : "reçu du partage"}</span></div>` +
+      `<br><span style="color:var(--text-3)">${poussé ? "envoyé" : "reçu"}</span></div>` +
       `<div class="when">${c.date ? dateCourte(c.date) : ""}</div>`;
     panneau.appendChild(el);
   });
@@ -2275,6 +2315,7 @@ function reglageActif(cle, defaut) {
 }
 
 function appliquerApparence() {
+  appliquerLangue(OPTIONS.Language);
   const b = document.body.classList;
   b.toggle("densite-compacte", OPTIONS.UiDensity === "Compacte");
   b.toggle("densite-aeree", OPTIONS.UiDensity === "Aérée");
@@ -2568,6 +2609,75 @@ function remplirParametres() {
   $$("#settings .theme").forEach((t) =>
     t.classList.toggle("on", t.dataset.theme === theme));
   $$("#settings .rng").forEach(majApercuCurseur);
+  majModeSync();
+  chargerCopies();
+}
+
+/** Liste les copies de sécurité, la plus récente d'abord. */
+async function chargerCopies() {
+  const liste = $("#copies");
+  if (!liste || MODE_DEMO) return;
+  let copies;
+  try { copies = await apiAppel("GET", "/api/sauvegardes"); }
+  catch (err) { liste.textContent = err.message; return; }
+  liste.textContent = copies.length ? "" : "Aucune copie pour l'instant.";
+  for (const c of copies) {
+    const ligne = document.createElement("div");
+    ligne.className = "copie";
+    const texte = document.createElement("span");
+    texte.textContent = new Date(c.date).toLocaleString(LANGUE === "en" ? "en-GB" : "fr-FR") + " · " +
+      Math.max(1, Math.round(c.taille / 1024)) + " Ko";
+    const bouton = document.createElement("div");
+    bouton.className = "btn ghost";
+    bouton.dataset.action = "restaurer";
+    bouton.textContent = "Restaurer";
+    bouton.addEventListener("click", () => restaurerCopie(c.nom, texte.textContent));
+    ligne.append(texte, bouton);
+    liste.appendChild(ligne);
+  }
+}
+
+async function restaurerCopie(nom, libelle) {
+  if (!(await confirmer("Restaurer une copie",
+    "Revenir à la copie du " + libelle + " ? L'état actuel est gardé à côté du coffre."))) return;
+  try {
+    let rep = await apiAppel("POST", "/api/sauvegardes/restaurer", { nom }, 120000);
+    if (rep.mot_de_passe_requis) {
+      const r = await demanderFormulaire("Mot de passe de cette copie",
+        [{ nom: "mdp", label: "Mot de passe du coffre à la date de la copie", type: "password", large: true }],
+        "Restaurer");
+      if (!r) return;
+      rep = await apiAppel("POST", "/api/sauvegardes/restaurer", { nom, mot_de_passe: r.mdp }, 120000);
+      if (rep.mot_de_passe_requis) { toast("Mot de passe incorrect", false); return; }
+    }
+    toast(rep.message);
+    await chargerEtat();
+    chargerCopies();
+  } catch (err) { toast("Restauration impossible : " + err.message, false); }
+}
+
+/** N'affiche que les réglages du mode de synchronisation choisi. */
+function majModeSync() {
+  const seg = $('#settings [data-opt="SyncMode"]');
+  if (!seg) return;
+  const mode = valeurCtrl(seg);
+  $$("#settings [data-mode-sync]").forEach((ligne) => {
+    ligne.style.display = ligne.dataset.modeSync === mode ? "" : "none";
+  });
+}
+
+/** Essaie l'adresse et le jeton saisis, sans rien enregistrer. */
+async function essayerSync() {
+  const res = $("#sync-essai-res");
+  if (MODE_DEMO) { res.textContent = "Essai indisponible en démonstration."; return; }
+  res.textContent = "Essai en cours…";
+  try {
+    const rep = await apiAppel("POST", "/api/sync/tester", {
+      url: $('#settings [data-opt="SyncServerUrl"]').value,
+      jeton: $('#settings [data-opt="SyncToken"]').value,
+    }, 15000);
+    res.textContent = rep.message;
+  } catch (err) { res.textContent = err.message; }
 }
 
 /** Recalcule l'afficheur « N px » du curseur de taille de texte. */
@@ -2588,11 +2698,14 @@ async function appliquerParametres() {
     else OPTIONS[cle] = valeurCtrl(ctrl);
   });
   const themeSel = $("#settings .theme.on .tn");
-  if (themeSel) OPTIONS.Theme = themeSel.textContent.trim();
+  if (themeSel) OPTIONS.Theme = texteFr(themeSel).trim();
   if (!MODE_DEMO) {
     try { await apiAppel("PUT", "/api/options", OPTIONS); }
     catch (err) { toast("Paramètres non enregistrés : " + err.message, false); return; }
   }
+  // Le jeton ne reste ni dans la page ni dans les envois suivants.
+  delete OPTIONS.SyncToken;
+  $('#settings [data-opt="SyncToken"]').value = "";
   appliquerApparence();
   DERNIERE_ACTIVITE = Date.now();
   memoriserOnglets();
@@ -2777,7 +2890,8 @@ async function executerAction(act, objet) {
     case "Enregistrer sous…": return enregistrerSous();
     case "Importer des connexions": return importerConnexions();
     case "Exporter les connexions": return exporterConnexions();
-    case "Fichiers (SFTP)": return ouvrirSftp(SELECTION);
+    case "Fichiers": return ouvrirSftp(cibleFichiers(sessionCourante(), SELECTION, trouverNoeud));
+    case "Fichiers de ce nœud": return ouvrirSftp(SELECTION);
     case "Connexion rapide…": return connexionRapide(null);
     case "Rechercher…": return ouvrirPalette();
     case "Verrouiller le coffre": return verrouillerCoffre();
@@ -3163,6 +3277,14 @@ async function afficherAPropos() {
 }
 
 /* =========================== plein écran / fenêtre ======================= */
+/** Fenêtre agrandie : l'interface va jusqu'aux bords de l'écran. */
+function marquerAgrandie() {
+  document.body.classList.toggle("agrandie",
+    window.innerWidth >= screen.availWidth - 8 && window.innerHeight >= screen.availHeight - 8);
+}
+window.addEventListener("resize", marquerAgrandie);
+marquerAgrandie();
+
 function basculerPleinEcran() {
   // Fenêtre native (webview) : le plein écran est piloté par la fenêtre.
   if (window.ipc && window.ipc.postMessage) {
@@ -3315,6 +3437,7 @@ function demarrerInterface() {
       document.addEventListener("click", dismiss);
     }, 0);
   });
+  $("#sync-essai").addEventListener("click", essayerSync);
   $("#sync-pousser").addEventListener("click", (e) => {
     e.stopPropagation();
     syncAction("/api/sync/pousser", "Poussée");
@@ -3364,14 +3487,15 @@ function demarrerInterface() {
     if (seg) {
       Array.from(seg.parentElement.children).forEach((d) => d.classList.remove("on"));
       seg.classList.add("on");
+      majModeSync();
       return;
     }
     const th = e.target.closest(".theme");
     if (th) {
       const id = appliquerTheme(th.dataset.theme);
-      OPTIONS.Theme = th.querySelector(".tn").textContent.trim();
+      OPTIONS.Theme = texteFr(th.querySelector(".tn")).trim();
       if (!MODE_DEMO) apiAppel("PUT", "/api/options", OPTIONS).catch(() => {});
-      toast("Thème appliqué : " + th.querySelector(".tn").textContent);
+      toast("Thème appliqué : " + texteFr(th.querySelector(".tn")));
       return;
     }
     const bouton = e.target.closest(".set-main .btn.ghost, .adv-main .btn.ghost");
@@ -3528,6 +3652,8 @@ function demarrerInterface() {
   });
 
   // --- horloge des bureaux de démonstration + compteurs ---
+  // Suit la synchronisation : un coffre reçu doit apparaître dans l'arbre.
+  if (!MODE_DEMO) setInterval(() => { if ((OPTIONS.SyncMode || "Off") !== "Off") chargerSync(); }, 5000);
   setInterval(() => {
     $$(".session .clock").forEach((c) => {
       const d = new Date();

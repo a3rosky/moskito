@@ -117,7 +117,7 @@ function rendreCartes() {
   $("#idents-cartes").innerHTML = vues.map((f) => `
     <div class="ident-carte${f.nom === IDENT_CHOISI ? " on" : ""}" data-nom="${echapper(f.nom)}" tabindex="0">
       <span class="ident-rond">${echapper(f.nom.slice(0, 1).toUpperCase())}</span>
-      <span class="ident-texte"><b>${echapper(f.nom)}</b><span>${echapper(compteIdentifiant(f))}</span></span>
+      <span class="ident-texte"><b translate="no">${echapper(f.nom)}</b><span>${echapper(compteIdentifiant(f))}</span></span>
       <span class="ident-nombre" title="Connexions et dossiers qui l'utilisent">${f.utilisations.length}</span>
     </div>`).join("") ||
     `<div class="ident-vide">${saisie ? "Aucun résultat" : "Aucun identifiant pour l'instant"}</div>`;
@@ -151,7 +151,7 @@ function montrerFiche(nom) {
     ${fiche ? `<div class="sect">Utilisé par ${usages.length || "aucune connexion"}${usages.length > 1 ? " · une modification vaut pour toutes" : ""}</div>
     <div class="ident-usages">${usages.map((u) => `
       <div class="ident-usage" data-id="${echapper(u.id)}" title="Voir dans l'arbre">
-        <span>${u.dossier ? "📁" : "🖥"}</span> <b>${echapper(u.nom)}</b>
+        <span>${u.dossier ? "📁" : "🖥"}</span> <b translate="no">${echapper(u.nom)}</b>
         <span class="ou">${echapper(u.emplacement)}${u.direct ? "" : " · par son dossier"}</span></div>`).join("")}</div>` : ""}
     <div class="ident-pied">
       ${fiche ? '<div class="btn ghost danger" data-ident-action="supprimer">Supprimer</div>' : ""}

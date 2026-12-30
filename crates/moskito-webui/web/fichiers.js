@@ -1,4 +1,4 @@
-/* ===================== gestionnaire de fichiers (SFTP) =================== */
+/* ====================== gestionnaire de fichiers ========================= */
 /* Ce poste à gauche, le serveur à droite. Les transferts vont de disque à
    disque côté application ; la page n'affiche que l'avancement. */
 
@@ -19,27 +19,40 @@ function droitsLisibles(mode) {
   return (mode & 0o777).toString(8).padStart(3, "0");
 }
 
+/** SFTP en SSH, partage de fichiers Windows en RDP. */
+function aDesFichiers(n) {
+  return !!n && !n.dossier && /^(SSH|RDP)/i.test(n.protocole || "");
+}
+
 async function ouvrirSftp(n) {
   fermerMenus();
-  if (!n || n.dossier || !/^SSH/i.test(n.protocole || "")) {
-    toast("Sélectionnez une connexion SSH", false);
+  if (!aDesFichiers(n)) {
+    toast("Les fichiers demandent une connexion SSH ou RDP", false);
     return;
   }
   if (MODE_DEMO) { toast("Indisponible en démonstration", false); return; }
   if (FICHIERS) await fermerFichiers();
+  // Fermeture refusée (transfert, fichier modifié) : on ne change pas de machine.
+  if (FICHIERS) return;
   const f = {
-    noeud: n.id, id: null, transferts: 0,
+    noeud: n.id, id: null, transferts: 0, windows: /^RDP/i.test(n.protocole || ""),
     local: { cote: "local", chemin: "", entrees: [], choix: new Set(), dernier: -1, parent: null, sep: "/" },
     distant: { cote: "distant", chemin: "", entrees: [], choix: new Set(), dernier: -1 },
     actif: "distant",
   };
   FICHIERS = f;
-  $("#fic-titre").textContent = "Fichiers — " + n.nom;
+  // La machine visée reste écrite sous les yeux : on y envoie et on y supprime.
+  const proto = (n.protocole || "").toUpperCase().startsWith("RDP") ? "RDP" : "SSH";
+  $("#fic-titre").textContent = `Fichiers — ${n.nom} · ${proto}${n.hote ? " (" + n.hote + ")" : ""}`;
+  volet("distant").querySelector(".fic-tete b").textContent = `${proto} · ${n.nom}`;
   for (const cote of ["local", "distant"]) {
     volet(cote).querySelector(".fic-liste").innerHTML = "";
     volet(cote).querySelector(".fic-chemin").value = "";
   }
   $("#fichiers").classList.add("open");
+  volet("distant").querySelector('[data-fic="droits"]').title =
+    f.windows ? "Les droits ne se règlent pas sur un partage Windows" : "";
+  majBoutons();
   etatFichiers("Connexion au serveur…");
   try {
     const rep = await apiAppel("POST", "/api/sftp/ouvrir", { id_noeud: n.id }, 120000);
@@ -90,6 +103,8 @@ async function lister(cote, chemin) {
   const f = FICHIERS;
   if (!f || !f.id) return false;
   const v = f[cote];
+  const liste = volet(cote).querySelector(".fic-liste");
+  liste.classList.add("charge");
   try {
     const rep = await actionFichiers(cote, { action: "lister", chemin: chemin });
     if (FICHIERS !== f) return false;
@@ -108,6 +123,27 @@ async function lister(cote, chemin) {
       volet(cote).querySelector(".fic-chemin").value = v.affiche || v.chemin;
     }
     return false;
+  } finally {
+    liste.classList.remove("charge");
+    majBoutons();
+  }
+}
+
+/** Grise ce qui ne s'applique pas à l'état présent des deux volets. */
+function majBoutons() {
+  const f = FICHIERS;
+  if (!f) return;
+  for (const cote of ["local", "distant"]) {
+    const v = f[cote];
+    const partages = cote === "distant" && f.windows && v.chemin === "/";
+    const actifs = boutonsFichiers({
+      cote, choix: v.choix.size, connecte: !!f.id && v.chemin !== "",
+      parent: cote === "local" ? !!v.parent : v.chemin !== "/",
+      partages, droits: !f.windows, transfert: f.transferts > 0,
+    });
+    volet(cote).querySelectorAll("[data-fic]").forEach((b) => b.classList.toggle("off", !actifs[b.dataset.fic]));
+    $(cote === "local" ? "#fic-vers-distant" : "#fic-vers-local").classList.toggle("off",
+      !actifs.copier || (cote === "distant" ? f.local.chemin === "" : f.distant.chemin === "" || (f.windows && f.distant.chemin === "/")));
   }
 }
 
@@ -144,6 +180,7 @@ function marquerChoix(cote) {
   const v = FICHIERS[cote];
   $$(".fic-ligne", volet(cote)).forEach((l, i) =>
     l.classList.toggle("choisie", v.choix.has(v.entrees[i].nom)));
+  majBoutons();
 }
 
 function choisir(cote, rang, ev) {
@@ -166,14 +203,13 @@ function choisir(cote, rang, ev) {
 
 function ouvrirEntree(cote, e) {
   const chemin = joindreChemin(cote, FICHIERS[cote].chemin, e.nom);
-  if (e.dossier) lister(cote, chemin);
-  else ouvrirEditeur(cote, chemin, e.nom);
+  return e.dossier ? lister(cote, chemin) : ouvrirEditeur(cote, chemin, e.nom);
 }
 
 function dossierParent(cote) {
   const v = FICHIERS[cote];
-  if (cote === "local") { if (v.parent) lister(cote, v.parent); return; }
-  if (v.chemin && v.chemin !== "/") lister(cote, v.chemin.replace(/\/[^/]*\/?$/, "") || "/");
+  if (cote === "local") return v.parent ? lister(cote, v.parent) : null;
+  if (v.chemin && v.chemin !== "/") return lister(cote, v.chemin.replace(/\/[^/]*\/?$/, "") || "/");
 }
 
 /** Éléments choisis d'un volet, avec leur chemin complet. */
@@ -231,6 +267,7 @@ async function supprimerElements(cote) {
 async function changerDroits() {
   const choisis = selection("distant");
   if (!choisis.length) { toast("Choisissez des éléments du serveur", false); return; }
+  if (choisis[0].droits === null) { toast("Les droits ne se règlent pas sur un partage Windows", false); return; }
   const champs = [{ nom: "droits", label: "Droits (octal, ex. 644)", valeur: droitsLisibles(choisis[0].droits), large: true }];
   if (choisis.some((e) => e.dossier)) {
     champs.push({ nom: "portee", label: "Dossiers", type: "select", valeur: "Le dossier seul",
@@ -252,6 +289,7 @@ async function changerDroits() {
 
 /** Copie la sélection d'un volet vers le dossier affiché par l'autre. */
 async function transferer(depuis) {
+  if (FICHIERS && FICHIERS.transferts > 0) { toast("Un transfert est déjà en cours", false); return; }
   const f = FICHIERS;
   if (!f || !f.id) return;
   if (f.transferts > 0) { toast("Un transfert est déjà en cours", false); return; }
@@ -282,33 +320,59 @@ async function transferer(depuis) {
   await suivreTransfert(f, id, vers);
 }
 
+/** Barre de progression au pied de la fenêtre ; `part` null : taille inconnue. */
+function montrerProgression(texte, part) {
+  etatFichiers(texte);
+  const jauge = $("#fic-jauge");
+  jauge.hidden = false;
+  jauge.classList.toggle("attente", part === null);
+  jauge.firstElementChild.style.width = part === null ? "" : part + "%";
+  $(".fic-pied").classList.add("actif");
+}
+
+function finProgression() {
+  $("#fic-jauge").hidden = true;
+  $(".fic-pied").classList.remove("actif");
+}
+
 async function suivreTransfert(f, id, vers) {
   f.transferts++;
+  majBoutons();
   const arret = $("#fic-arreter");
   arret.style.display = "";
   arret.onclick = () => apiAppel("DELETE", "/api/sftp/transfert/" + id).catch(() => {});
-  let bilan = null;
+  const sens = vers === "distant" ? "Envoi" : "Réception";
+  const depart = Date.now();
+  montrerProgression("Préparation…", null);
+  let bilan = null, panne = null;
   try {
     while (FICHIERS === f) {
       const a = await apiAppel("GET", "/api/sftp/transfert/" + id);
       if (a.fini) { bilan = a.bilan; break; }
-      etatFichiers(`${a.courant || "Préparation…"} — ${a.fichiers} fichier(s), ${tailleLisible(a.octets)}`);
+      if (a.courant) {
+        const s = suiviTransfert(sens, a.courant, a.octets, a.total, (Date.now() - depart) / 1000, tailleLisible);
+        montrerProgression(s.texte, s.part);
+      }
       await new Promise((ok) => setTimeout(ok, 300));
     }
-  } catch (err) { etatFichiers(err.message, true); }
+  } catch (err) { panne = err.message; }
   f.transferts--;
   arret.style.display = "none";
   if (FICHIERS !== f) return;
+  finProgression();
   await lister(vers, f[vers].chemin);
-  if (bilan) annoncerBilan(bilan);
+  if (bilan) annoncerBilan(bilan, sens);
+  else { etatFichiers("✗ Échec : " + panne, true); toast("Échec : " + panne, false); }
 }
 
-function annoncerBilan(b) {
+function annoncerBilan(b, sens) {
   const texte = [`${b.fichiers} fichier(s) copié(s)`];
   if (b.ignores) texte.push(`${b.ignores} déjà présent(s), gardé(s)`);
-  if (b.arrete) texte.push("arrêté à votre demande");
-  etatFichiers(texte.join(", "), b.echecs.length > 0);
-  if (b.echecs.length) {
+  const rate = b.echecs.length > 0;
+  const fin = rate ? "✗ " + sens + " : échec" : b.arrete ? "■ " + sens + " arrêté" : "✓ " + sens + " : terminé";
+  etatFichiers(fin + " — " + texte.join(", "), rate);
+  toast(sens + (rate ? " : échec" : b.arrete ? " arrêté" : " : terminé"), !rate);
+  if (rate) {
     ouvrirInfo("Certains éléments n'ont pas été copiés", b.echecs.slice(0, 12).join("\n") +
       (b.echecs.length > 12 ? `\n… et ${b.echecs.length - 12} autres` : ""));
   }
@@ -340,6 +404,24 @@ async function contenuLache(dataTransfer) {
   return sortie;
 }
 
+/** Envoie un fichier au serveur local en disant où il en est (`fetch` ne le dit pas). */
+function deposerFichier(url, fichier, signal, avancer) {
+  return new Promise((ok, non) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    if (JETON) x.setRequestHeader("X-Moskito-Token", JETON);
+    x.upload.onprogress = (ev) => avancer(ev.loaded);
+    x.onload = () => {
+      if (x.status < 200 || x.status >= 300) return non(new Error("HTTP " + x.status));
+      try { ok(JSON.parse(x.responseText)); } catch (err) { non(err); }
+    };
+    x.onerror = () => non(new Error("envoi interrompu"));
+    x.onabort = () => non(new Error("arrêté"));
+    signal.addEventListener("abort", () => x.abort());
+    x.send(fichier);
+  });
+}
+
 async function envoyerLaches(elements) {
   const f = FICHIERS;
   if (!f || !f.id || !elements.length) return;
@@ -357,12 +439,16 @@ async function envoyerLaches(elements) {
   arret.style.display = "";
   arret.onclick = () => { bilan.arrete = true; controle.abort(); };
   f.transferts++;
+  majBoutons();
+  const total = elements.reduce((n, e) => n + (e.fichier ? e.fichier.size : 0), 0);
+  const depart = Date.now();
+  let faits = 0;
+  montrerProgression("Préparation…", null);
   for (const e of elements) {
     if (bilan.arrete || FICHIERS !== f) break;
     const morceaux = e.chemin.split("/");
     const nom = morceaux.pop();
     const dossier = morceaux.reduce((d, m) => joindreChemin("distant", d, m), destination);
-    etatFichiers("Envoi de " + e.chemin + "…");
     try {
       if (!e.fichier) {
         // Un dossier déjà là n'est pas une erreur.
@@ -373,10 +459,13 @@ async function envoyerLaches(elements) {
       const url = "/api/sftp/envoyer?id=" + encodeURIComponent(f.id) +
         "&dossier=" + encodeURIComponent(dossier) + "&nom=" + encodeURIComponent(nom) +
         "&remplacer=" + remplacer;
-      const entetes = JETON ? { "X-Moskito-Token": JETON } : {};
-      const r = await fetch(url, { method: "POST", headers: entetes, body: e.fichier, signal: controle.signal });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const rep = await r.json();
+      const avancer = (octets) => {
+        const p = suiviTransfert("Envoi", e.chemin, faits + octets, total, (Date.now() - depart) / 1000, tailleLisible);
+        montrerProgression(p.texte, p.part);
+      };
+      avancer(0);
+      const rep = await deposerFichier(url, e.fichier, controle.signal, avancer);
+      faits += e.fichier.size;
       if (rep.ok) bilan.fichiers++;
       else if (/existe déjà/.test(rep.message || "")) bilan.ignores++;
       else bilan.echecs.push(e.chemin + " : " + rep.message);
@@ -387,8 +476,9 @@ async function envoyerLaches(elements) {
   f.transferts--;
   arret.style.display = "none";
   if (FICHIERS !== f) return;
+  finProgression();
   await lister("distant", f.distant.chemin);
-  annoncerBilan(bilan);
+  annoncerBilan(bilan, "Envoi");
 }
 
 /* --- éditeur et aperçu --- */
@@ -463,27 +553,40 @@ async function enregistrerEditeur(forcer) {
 
 /* --- branchements --- */
 
+/** Le bouton reste enfoncé tant que son action dure, assez longtemps pour se voir. */
+async function pendant(bouton, action) {
+  if (bouton.classList.contains("occupe") || bouton.classList.contains("off")) return;
+  bouton.classList.add("occupe");
+  const vu = new Promise((ok) => setTimeout(ok, 250));
+  try { await action(); } finally {
+    await vu;
+    bouton.classList.remove("occupe");
+  }
+}
+
+function actionBouton(cote, quoi) {
+  if (quoi === "parent") return dossierParent(cote);
+  if (quoi === "actualiser") return lister(cote, FICHIERS[cote].chemin);
+  if (quoi === "dossier") return creerElement(cote, "creer_dossier");
+  if (quoi === "fichier") return creerElement(cote, "creer_fichier");
+  if (quoi === "renommer") return renommerElement(cote);
+  if (quoi === "supprimer") return supprimerElements(cote);
+  if (quoi === "droits") return changerDroits();
+  const [e] = selection(cote);
+  if (e) return ouvrirEntree(cote, e);
+  toast("Choisissez un fichier", false);
+}
+
 function initialiserFichiers() {
   $("#fic-fermer").addEventListener("click", fermerFichiers);
-  $("#fic-vers-distant").addEventListener("click", () => transferer("local"));
-  $("#fic-vers-local").addEventListener("click", () => transferer("distant"));
+  $("#fic-vers-distant").addEventListener("click", (ev) => pendant(ev.currentTarget, () => transferer("local")));
+  $("#fic-vers-local").addEventListener("click", (ev) => pendant(ev.currentTarget, () => transferer("distant")));
   for (const cote of ["local", "distant"]) {
     const bloc = volet(cote);
     bloc.addEventListener("mousedown", () => { if (FICHIERS) FICHIERS.actif = cote; });
     bloc.querySelectorAll("[data-fic]").forEach((b) => b.addEventListener("click", () => {
       if (!FICHIERS || !FICHIERS.id) return;
-      const quoi = b.dataset.fic;
-      if (quoi === "parent") dossierParent(cote);
-      else if (quoi === "actualiser") lister(cote, FICHIERS[cote].chemin);
-      else if (quoi === "dossier") creerElement(cote, "creer_dossier");
-      else if (quoi === "fichier") creerElement(cote, "creer_fichier");
-      else if (quoi === "renommer") renommerElement(cote);
-      else if (quoi === "supprimer") supprimerElements(cote);
-      else if (quoi === "droits") changerDroits();
-      else if (quoi === "modifier") {
-        const [e] = selection(cote);
-        if (e) ouvrirEntree(cote, e); else toast("Choisissez un fichier", false);
-      }
+      pendant(b, () => actionBouton(cote, b.dataset.fic));
     }));
     bloc.querySelector(".fic-chemin").addEventListener("keydown", (ev) => {
       ev.stopPropagation();

@@ -1,6 +1,6 @@
 [package]
 name = "moskito-core"
-version = "1.5.3"
+version = "1.5.4"
 edition = "2021"
 description = "Noyau portable Moskito : modèle de connexions, confCons.xml mRemoteNG, coffre chiffré, import CSV"
 license = "GPL-2.0-or-later"

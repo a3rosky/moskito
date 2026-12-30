@@ -65,3 +65,26 @@ fn la_licence_est_gpl_v2_ou_ulterieure_et_la_v3_est_jointe() {
         assert!(script.contains("GPL-3.0.txt"));
     }
 }
+
+const NSIS: &str = include_str!("../../../packaging/windows/moskito.nsi");
+
+/// `setup.exe` s'installe sans droits d'administrateur, et le paquet croisé le
+/// produit avec les mêmes fichiers que le zip.
+#[test]
+fn l_installateur_windows_est_construit_avec_le_zip() {
+    assert!(ZIP_CROISE.contains("packaging/windows/moskito.nsi"));
+    assert!(NSIS.contains("RequestExecutionLevel user"));
+    assert!(NSIS.contains("\"French\"") && NSIS.contains("\"English\""));
+}
+
+/// La désinstallation retire ce qui a été posé, et rien d'autre : ni les
+/// connexions de l'utilisateur, ni un dossier choisi qui contenait déjà des
+/// fichiers.
+#[test]
+fn la_desinstallation_epargne_les_donnees() {
+    let retrait = &NSIS[NSIS.find("Section \"Uninstall\"").unwrap()..];
+    assert!(!retrait.contains("RMDir /r") && !retrait.contains("$APPDATA") && !retrait.contains("*"));
+    for fichier in ["Moskito.exe", "WebView2Loader.dll", "LICENSE", "GPL-3.0.txt", "THIRD-PARTY-LICENSES.txt"] {
+        assert!(retrait.contains(&format!("Delete \"$INSTDIR\\{fichier}\"")), "{fichier}");
+    }
+}

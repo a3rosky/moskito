@@ -1,6 +1,6 @@
 [package]
 name = "moskito-webui"
-version = "1.5.3"
+version = "1.5.4"
 edition = "2021"
 description = "Interface web de Moskito : serveur local, API REST/WebSocket et UI embarquée."
 license = "GPL-2.0-or-later"
@@ -35,3 +35,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+# Les fonctions pures de la page sont exécutées dans les tests, sans fenêtre.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+javascriptcore-rs = "2.1"

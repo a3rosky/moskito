@@ -198,12 +198,12 @@
   /* ---------- zone centrale ---------- */
   .col-main{flex:1; display:flex; flex-direction:column; gap:4px; min-width:0; min-height:0;}
   .tabs{
-    display:flex; align-items:flex-end; gap:6px; padding:4px 6px 0; height:36px;
+    display:flex; align-items:flex-end; gap:6px; padding:4px 6px 0; min-height:36px; flex:0 0 auto;
     background:rgba(16,20,30,.85); border:1px solid var(--line); border-radius:4px;
-    overflow-x:auto;
+    overflow-x:auto; overflow-y:hidden;
   }
   .tab{
-    display:flex; align-items:center; gap:8px; padding:8px 14px;
+    display:flex; align-items:center; gap:8px; padding:8px 14px; -webkit-user-select:none; user-select:none; touch-action:none;
     color:var(--text-3); font-size:calc(12px * var(--ech)); cursor:default; white-space:nowrap;
     border:1px solid transparent; border-bottom:none;
     clip-path:polygon(0 0, calc(100% - 12px) 0, 100% 100%, 0 100%);
@@ -880,6 +880,8 @@ body.theme-clair.theme-neutre{
   background:#f3f3f2;
 }
 body.theme-neutre .app{ padding:0; gap:0; }
+/* fenêtre agrandie : aucune marge autour de l'interface */
+body.agrandie .app{ padding:0; }
 body.theme-neutre .panel, body.theme-neutre .topbar, body.theme-neutre .tabs,
 body.theme-neutre .metrics, body.theme-neutre .session{ border-radius:0; }
 body.theme-neutre .col-main{ gap:0; }
@@ -960,7 +962,16 @@ body.sans-badges #tree .row .badge{display:none;}
 .fic-droits{width:36px;}
 .fic-ligne .fic-taille, .fic-ligne .fic-date, .fic-ligne .fic-droits{color:var(--text-2); font-size:calc(11px * var(--ech));}
 .fic-pied{display:flex; align-items:center; gap:12px; min-height:30px;}
-#fic-etat{flex:1; min-width:0; color:var(--text-2); overflow-wrap:anywhere;}
+.fic-suivi{flex:1; min-width:0; display:flex; flex-direction:column; gap:5px;}
+.fic-pied.actif{border:1px solid var(--acc); border-radius:9px; background:var(--panel); padding:8px 10px;}
+.fic-pied.actif #fic-etat{color:inherit; font-weight:600;}
+.fic-jauge{height:10px; border-radius:5px; background:var(--line); overflow:hidden;}
+.fic-jauge[hidden]{display:none;}
+.fic-jauge i{display:block; height:100%; width:0; background:var(--acc);}
+/* Taille pas encore connue : un tronçon qui va et vient. */
+.fic-jauge.attente i{width:30%; animation:fic-attente 1.2s ease-in-out infinite alternate;}
+@keyframes fic-attente{from{margin-left:0;} to{margin-left:70%;}}
+#fic-etat{min-width:0; color:var(--text-2); overflow-wrap:anywhere;}
 #fic-etat.erreur{color:var(--danger);}
 #edi-infos{color:var(--text-3); font-size:calc(11px * var(--ech));}
 #edi-encodage{width:auto; margin:0;}
@@ -982,12 +993,25 @@ body.sans-badges #tree .row .badge{display:none;}
 /* vue partagée */
 .session.partage{display:grid; gap:4px; grid-auto-rows:minmax(0, 1fr);}
 .session.partage.p2{grid-template-columns:repeat(2, minmax(0, 1fr));}
+.session.partage.p2v{grid-template-columns:minmax(0, 1fr);}
 .session.partage.p3{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .session.partage.p4{grid-template-columns:repeat(2, minmax(0, 1fr));}
 .session.partage > .view{position:relative; inset:auto; min-width:0; min-height:0; overflow:hidden; border:1px solid var(--line);}
 .session.partage > .view.courante{border-color:var(--acc);}
+.volet-vide{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  min-width:0; min-height:0; overflow:auto; border:1px dashed var(--line); color:var(--text-3);}
+.volet-vide b{color:var(--text-2); letter-spacing:1.4px; text-transform:uppercase;}
+.volet-vide .btn{flex:0 0 auto; margin:0; padding:8px 16px;}
+#sync-essai{margin:0; padding:8px 18px; flex:0 0 auto;}
+.copies{max-height:260px; overflow:auto; padding:0 16px 8px; color:var(--text-3);}
+.copie{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:5px 0; color:var(--text-2);}
+.copie .btn{margin:0; padding:6px 14px;}
+#depot{position:fixed; z-index:250; pointer-events:none; border:2px solid var(--acc); border-radius:6px;
+  background:color-mix(in srgb, var(--acc) 18%, transparent);}
 .vues{margin-left:auto; position:sticky; right:0; align-self:center; display:flex; gap:4px; flex:0 0 auto;
-  padding:0 0 4px 8px; background:var(--panel);}
+  padding:0 0 0 8px; margin-bottom:1px; background:var(--panel);}
+/* Une barre fine, qui ne mange pas la hauteur des onglets. */
+.tabs::-webkit-scrollbar{height:5px;}
 .vue-choix{display:flex; align-items:center; justify-content:center; width:38px; height:28px; padding:0;
   border:1px solid var(--line); border-radius:6px; background:transparent; color:var(--text-2); cursor:pointer;}
 .vue-choix svg{width:24px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8;}
@@ -1064,3 +1088,39 @@ body .dropdown, body .ctx, body .selmenu{
 ::-webkit-scrollbar-thumb{background:color-mix(in srgb, var(--text) 28%, transparent);
   border:2px solid transparent; border-radius:5px; background-clip:padding-box;}
 ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb, var(--text) 45%, transparent); background-clip:padding-box;}
+
+/* Tous les boutons : survol, appui, action en cours et indisponible. Placé après
+   les thèmes, qui sinon effacent ces états. */
+body .btn{cursor:pointer; -webkit-user-select:none; user-select:none;}
+body .btn.ghost:hover{background:color-mix(in srgb, var(--acc) 18%, var(--panel)); border-color:var(--acc); color:var(--text);}
+body .btn:active{transform:translateY(1px); filter:brightness(.85);}
+body .btn.ghost:active{background:color-mix(in srgb, var(--acc) 40%, var(--panel));}
+body .btn.off{opacity:.38; pointer-events:none;}
+body .btn.occupe{background:color-mix(in srgb, var(--acc) 40%, var(--panel)); border-color:var(--acc); color:var(--text); cursor:progress;}
+.fic-liste.charge{opacity:.45; cursor:progress;}
+
+/* La barre du haut touche les bords : ses angles arrondis laissaient voir le
+   fond clair de la fenêtre. */
+body .app{padding-top:0;}
+body .topbar{margin:0 -4px; border-radius:0; border-width:0 0 1px;}
+body.agrandie .topbar, body.theme-neutre .topbar{margin:0;}
+
+/* Fenêtre basse ou étroite : l'arbre garde sa place, les barres tiennent. */
+.col-left .props{max-height:62%;}
+.fic-tete b{flex:0 1 auto; max-width:45%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.fic-tete .fic-chemin{min-width:45%;}
+@media (max-width:1050px){
+  .topbar{gap:8px;}
+  .topbar .version{display:none;}
+  .menu > span{padding:6px 7px;}
+  .metrics > .chip:nth-child(n+6){display:none;}
+}
+
+/* Onglets : bas aligné sur l'en-tête « Connexions », bord gauche sur la session,
+   et onglet affiché bien détaché, quel que soit le thème. */
+body .col-main{gap:0;}
+body .tabs{min-height:46px; padding-left:0; border-radius:4px 4px 0 0;}
+body .session{border-radius:0 0 4px 4px; border-top:0;}
+body .tabs .tab{border:1px solid var(--line); border-bottom:0; border-radius:7px 7px 0 0; clip-path:none;}
+body .tabs .tab.active{background:color-mix(in srgb, var(--acc) 24%, var(--panel)); color:var(--text); font-weight:700;
+  border-color:var(--acc); box-shadow:inset 0 3px 0 var(--acc);}

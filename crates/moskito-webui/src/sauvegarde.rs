@@ -49,6 +49,43 @@ pub fn copier(coffre: &Path, options: &AppOptions) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Une copie de sécurité, telle que la page la présente.
+#[derive(Debug, serde::Serialize)]
+pub struct Copie {
+    /// Nom du fichier.
+    pub nom: String,
+    /// Instant de la copie, en millisecondes depuis 1970.
+    pub date: u64,
+    /// Taille en octets.
+    pub taille: u64,
+}
+
+/// Les copies présentes, la plus récente d'abord.
+pub fn lister(coffre: &Path, options: &AppOptions) -> Vec<Copie> {
+    let Ok(entrees) = std::fs::read_dir(dossier(coffre, options)) else {
+        return Vec::new();
+    };
+    let mut copies: Vec<Copie> = entrees
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| est_une_copie(p))
+        .filter_map(|p| {
+            let nom = p.file_name()?.to_str()?.to_string();
+            let date = nom.strip_prefix(PREFIXE)?.strip_suffix(".dat")?.parse().ok()?;
+            let taille = std::fs::metadata(&p).ok()?.len();
+            Some(Copie { nom, date, taille })
+        })
+        .collect();
+    copies.sort_by_key(|c| std::cmp::Reverse(c.date));
+    copies
+}
+
+/// Chemin d'une copie, seulement pour un nom que Moskito a pu écrire.
+pub fn chemin(coffre: &Path, options: &AppOptions, nom: &str) -> Option<PathBuf> {
+    let chemin = dossier(coffre, options).join(nom);
+    (Path::new(nom).file_name()?.to_str()? == nom && est_une_copie(&chemin) && chemin.is_file())
+        .then_some(chemin)
+}
+
 fn est_une_copie(chemin: &Path) -> bool {
     chemin
         .file_name()

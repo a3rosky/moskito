@@ -47,3 +47,10 @@ fn les_themes_sombres_ont_des_barres_de_defilement_sombres() {
         "body.theme-sobre, body.theme-gaming, body.theme-terminal{color-scheme:dark;}"
     ));
 }
+
+/// Fenêtre agrandie : la marge de l'interface dessinait un bord tout autour.
+#[test]
+fn une_fenetre_agrandie_n_a_pas_de_marge() {
+    assert!(include_str!("../web/app.css").contains("body.agrandie .app{ padding:0; }"));
+    assert!(APP_JS.contains("window.addEventListener(\"resize\", marquerAgrandie);"));
+}

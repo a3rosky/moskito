@@ -20,7 +20,9 @@
 //! réelle (fixtures de démonstration uniquement).
 
 pub mod session;
+pub mod fichiers;
 pub mod sftp;
+pub mod smb;
 pub mod ssh;
 pub mod telnet;
 pub mod tunnel;

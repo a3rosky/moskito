@@ -6,6 +6,79 @@ Ce que chaque version de Moskito a ajouté. Numérotation `majeur.mineur.correct
 - **+0.1.0 pour une évolution importante** (1.0.x → 1.1.0 → 1.2.0…) ;
 - **+1.0.0 pour un changement majeur** (→ 2.0.0…).
 
+## v1.5.4 — 2026-12-30
+
+Paquets : Windows x64 (`setup.exe` et zip portable) et Linux x64 (`.deb`, `.rpm`,
+`.tar.gz`). Sous Linux, il faut **glibc 2.38 ou plus récent**. L'installateur
+Windows n'est pas encore signé.
+
+### Corrigé
+- **RDP : revenir sur un onglet ne rafraîchit plus la session.** La taille du
+  bureau n'est redemandée que si elle change ; un onglet masqué ne demande plus
+  rien.
+- **RDP : ouverture sans reconnexion inutile.** Une taille demandée avant que le
+  serveur soit prêt attend son annonce, au lieu de relancer la connexion.
+- **RDP plus réactif** : les zones modifiées éloignées partent séparément au lieu
+  d'un grand rectangle, les images n'attendent plus une seconde minuterie, les
+  onglets masqués n'en reçoivent plus, et la liaison locale envoie les petits
+  messages sans attendre.
+- **Fenêtre agrandie sans bord** sous Windows.
+- **Icône conservée** une fois Moskito épinglé à la barre des tâches de Windows.
+
+### Vue partagée
+
+- Un onglet glissé vers un bord de la zone des sessions ouvre un second volet,
+  à gauche, à droite, en haut ou en bas.
+- Glissé sur un volet, il y prend place ; deux sessions affichées s'échangent.
+- Nouvelle disposition : deux sessions l'une au-dessus de l'autre.
+- Un volet sans session reste en place et propose les sessions non affichées,
+  ou d'ouvrir une connexion.
+
+### Synchronisation par serveur
+
+- L'adresse et le jeton du serveur se saisissent dans les Paramètres ; « Tester »
+  les essaie sans rien enregistrer.
+- Changer le jeton relance la synchronisation.
+- Un coffre reçu apparaît dans l'arbre sans redémarrer.
+- Les réglages affichés suivent le mode choisi.
+
+### Sauvegardes et onglets
+
+- Les copies de sécurité se restaurent depuis les Paramètres ; l'état remplacé
+  est gardé à côté du coffre.
+- Les onglets se rangent en les glissant dans la barre.
+- Un bouton liste les sessions ouvertes.
+
+### Installateur Windows
+
+- `setup.exe` installe Moskito pour le compte courant, sans droits
+  d'administrateur, avec un raccourci au menu Démarrer. La désinstallation
+  garde les connexions.
+
+### Français ou anglais
+
+- L'interface s'affiche en français (par défaut) ou en anglais : Paramètres,
+  Apparence, Langue. Les valeurs enregistrées et les noms saisis ne changent pas.
+
+### Fichiers des PC Windows en RDP
+
+- La fenêtre « Fichiers » s'ouvre aussi sur une connexion RDP, par le partage de
+  fichiers Windows, avec le même identifiant et sans rien installer sur le PC.
+  Il faut le partage de fichiers autorisé dans son pare-feu et, pour voir `C:`,
+  un compte administrateur.
+- « Fichiers » (bouton, menu) porte sur la session affichée, et la fenêtre
+  nomme la machine visée.
+- Les transferts de fichiers montrent une barre de progression (part faite,
+  volume, débit) dans les deux sens, puis leur fin ou leur échec.
+- Les boutons réagissent au survol et au clic (le thème clair les effaçait),
+  restent enfoncés pendant l'action et sont grisés quand ils ne servent pas.
+- La barre du haut touche les bords de la fenêtre : plus d'angles clairs.
+- La barre d'onglets ne montre plus de barre de défilement inutile, s'aligne
+  sur le panneau « Connexions » et la session, et l'onglet affiché se détache.
+- Petite fenêtre : l'arbre des connexions reste visible, le bouton de fermeture
+  ne sort plus de l'écran et le chemin distant des « Fichiers » reste lisible.
+
+
 ## v1.5.3 — 2026-12-29
 
 Paquets : Windows x64 (zip portable) et Linux x64 (`.deb`, `.rpm`, `.tar.gz`).

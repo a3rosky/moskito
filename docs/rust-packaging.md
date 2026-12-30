@@ -34,7 +34,8 @@ le vérifie).
 | `packaging/rust/moskito.spec` | spec RPM (binaire Rust) |
 | `packaging/rust/nfpm.yaml` | config nfpm (repli si `rpmbuild` absent) |
 | `packaging/rust/files/` | fichiers statiques du paquet (lanceur, entrée de menu, postinst/postrm) |
-| `packaging/windows/moskito-rust.iss` | installateur Inno Setup 6 (binaire Rust) |
+| `packaging/windows/moskito.nsi` | installateur NSIS, construit avec le zip croisé si `makensis` est présent |
+| `packaging/windows/moskito-rust.iss` | installateur Inno Setup 6, construit sous Windows |
 | `.github/workflows/rust-ci.yml` | CI : build/tests/clippy + paquets (ubuntu-latest, windows-latest) |
 | `.github/workflows/release-rust.yml` | release sur tag `v*` : artefacts attachés à la release GitHub |
 

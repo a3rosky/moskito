@@ -43,6 +43,8 @@ pub struct EtatSync {
     pub changements: Vec<Changement>,
     /// Le serveur est revenu en arrière : rien n'est échangé sans décision.
     pub recul: bool,
+    /// Change quand le coffre est relu : la page doit redemander l'arbre.
+    pub revision: u64,
 }
 
 /// Commande envoyée au worker.
@@ -84,6 +86,7 @@ impl WorkerSync {
                 message: "Synchronisation désactivée".to_string(),
                 changements: Vec::new(),
                 recul: false,
+                revision: 0,
             })),
         }
     }
@@ -97,6 +100,7 @@ impl WorkerSync {
             message: String::new(),
             changements: Vec::new(),
             recul: false,
+            revision: 0,
         });
         etat.changements = self.journal.lock().map(|j| j.clone()).unwrap_or_default();
         etat
